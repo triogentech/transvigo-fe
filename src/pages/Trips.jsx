@@ -1024,7 +1024,8 @@ function TripDetailModal({ tripId, open, onOpenChange, refreshKey = 0, onApprove
                     </div>
                   )}
                   <div style={{ marginTop: 8, fontSize: 12, color: 'var(--text-dim)' }}>
-                    Created {shortDate(trip.createdAt)}
+                    Created {shortDate(trip.createdAt)}{trip.createdByUser ? ` by ${trip.createdByUser.username}${trip.createdByDriver ? ' (driver)' : ''}` : ''}
+                    {trip.currentStatus === 'completed' && trip.closedByUser ? <> · Closed by {trip.closedByUser.username}</> : null}
                   </div>
                 </div>
 
@@ -1515,7 +1516,13 @@ export default function Trips() {
       key: 'createdBy',
       header: 'Created By',
       className: 'whitespace-nowrap',
-      render: (row) => <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{row.createdByUser?.username || '—'}</span>,
+      render: (row) => <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{row.createdByUser?.username || '—'}{row.createdByUser && row.createdByDriver ? ' · driver' : ''}</span>,
+    },
+    {
+      key: 'closedBy',
+      header: 'Closed By',
+      className: 'whitespace-nowrap',
+      render: (row) => <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{row.currentStatus === 'completed' ? (row.closedByUser?.username || '—') : ''}</span>,
     },
     {
       key: 'updatedBy',

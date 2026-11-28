@@ -198,11 +198,11 @@ function TicketDetailModal({ ticketId, open, onOpenChange, onChanged }: {
           <div>
             <div style={{ fontSize: 11, color: 'var(--text-muted)', textTransform: 'uppercase', letterSpacing: '0.04em', marginBottom: 6 }}>Stage Timeline</div>
             <div className="tv-card-flat" style={{ padding: '12px 14px', display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '8px 24px' }}>
-              <KV label="Created" value={shortDate(ticket.ticketDate ?? ticket.openedAt)} />
+              <KV label="Created" value={`${shortDate(ticket.ticketDate ?? ticket.openedAt)}${ticket.createdByUser ? ` · ${ticket.createdByUser.username}` : ''}`} />
               <KV label="Acknowledged" value={ticket.acknowledgedAt ? `${shortDate(ticket.acknowledgedAt)}${ticket.acknowledgedByUser ? ` · ${ticket.acknowledgedByUser.username}` : ''}` : '—'} />
               <KV label="In Progress" value={ticket.inProgressAt ? shortDate(ticket.inProgressAt) : '—'} />
               <KV label="Resolved" value={ticket.resolvedAt ? `${shortDate(ticket.resolvedAt)}${ticket.resolvedByUser ? ` · ${ticket.resolvedByUser.username}` : ''}` : '—'} />
-              <KV label="Closed" value={ticket.closedAt ? shortDate(ticket.closedAt) : '—'} />
+              <KV label="Closed" value={ticket.closedAt ? `${shortDate(ticket.closedAt)}${ticket.closedByUser ? ` · ${ticket.closedByUser.username}` : ''}` : '—'} />
             </div>
           </div>
 
@@ -483,6 +483,12 @@ function TicketCard({ t, onOpen, onAdvance, busy }: {
           {t.assignedToUser.username}
         </div>
       )}
+      {(t.createdByUser || t.status === 'closed' || t.status === 'resolved') && (
+        <div style={{ fontSize: 11, color: 'var(--text-muted)', marginTop: 2 }}>
+          {t.createdByUser ? `Created by ${t.createdByUser.username}` : ''}
+          {(t.status === 'closed' || t.status === 'resolved') && (t.closedByUser ?? t.resolvedByUser) ? `${t.createdByUser ? ' · ' : ''}${t.status === 'closed' ? 'Closed' : 'Resolved'} by ${(t.closedByUser ?? t.resolvedByUser)!.username}` : ''}
+        </div>
+      )}
       {next.length > 0 && (
         <div style={{ display: 'flex', gap: 6, marginTop: 8 }} onClick={(e) => e.stopPropagation()}>
           {next.map((n) => (
@@ -606,6 +612,8 @@ export default function TicketsPage() {
         ? <span style={{ fontSize: 12 }}>{r.assignedToUser.username}</span>
         : <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>—</span>,
     },
+    { key: 'createdBy', header: 'Created by', render: (r: Ticket) => <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.createdByUser?.username ?? '—'}</span> },
+    { key: 'closedBy', header: 'Closed by', render: (r: Ticket) => <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{r.status === 'closed' || r.status === 'resolved' ? (r.closedByUser?.username ?? r.resolvedByUser?.username ?? '—') : ''}</span> },
     { key: 'openedAt', header: 'Opened', render: (r: Ticket) => <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{shortDate(r.openedAt)}</span> },
   ];
 
