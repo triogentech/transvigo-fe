@@ -195,6 +195,7 @@ export interface Trip {
   createdBy?: string; updatedBy?: string;
   createdByUser?: { id: string; username: string } | null;
   updatedByUser?: { id: string; username: string } | null;
+  closedByUser?: { id: string; username: string } | null;
 }
 export interface CreateTripBody {
   startPoint: string; endPoint: string;
@@ -360,6 +361,8 @@ export interface Ticket {
   assignedToUser?: { id: string; username: string } | null;
   acknowledgedByUser?: { id: string; username: string } | null;
   resolvedByUser?: { id: string; username: string } | null;
+  createdByUser?: { id: string; username: string } | null;
+  closedByUser?: { id: string; username: string } | null;
   history?: TicketHistoryEntry[];
   _count?: { history: number };
 }
