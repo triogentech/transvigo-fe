@@ -14,6 +14,7 @@ import {
 } from '../components/ui.jsx';
 import { SkeletonCard, SkeletonTable, ErrorBanner } from '../components/states.tsx';
 import { useDashboardPage } from '../hooks/useDashboardPage';
+import { TeamActivityCard } from '../components/TeamActivityCard';
 import { formatINR, routeText } from '../lib/utils.js';
 // useRole removed — Layout no longer exports role-switcher context
 
@@ -126,18 +127,6 @@ const TRIP_COLUMNS = [
       <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{row.currentStatus === 'completed' ? (row.closedByUser?.username ?? '—') : ''}</span>
     ),
   },
-];
-
-// Who is creating and closing the work: per person, last 30 days.
-const TEAM_COLUMNS = [
-  {
-    key: 'username',
-    header: 'Person',
-    render: (row) => <span style={{ fontSize: 13, color: 'var(--text-primary)' }}>{row.username}</span>,
-  },
-  { key: 'tripsCreated', header: 'Trips created', align: 'right', render: (row) => <span className="font-mono" style={{ fontSize: 13 }}>{row.tripsCreated || '—'}</span> },
-  { key: 'tripsClosed', header: 'Trips closed', align: 'right', render: (row) => <span className="font-mono" style={{ fontSize: 13 }}>{row.tripsClosed || '—'}</span> },
-  { key: 'ticketsClosed', header: 'Tickets closed', align: 'right', render: (row) => <span className="font-mono" style={{ fontSize: 13 }}>{row.ticketsClosed || '—'}</span> },
 ];
 
 // Vendor-wise summary: outstanding, bills raised, and spare parts issued per vendor.
@@ -640,26 +629,8 @@ export default function Dashboard() {
 
       </div>
 
-      {/* Team activity: who is creating and closing trips and closing tickets */}
-      <Card className="p-0 overflow-hidden">
-        <div className="flex items-center justify-between px-4 pt-3 pb-2">
-          <span
-            className="font-display font-bold uppercase"
-            style={{ fontSize: 13, color: 'var(--text-muted)', letterSpacing: '0.06em' }}
-          >
-            Team Activity · last 30 days
-          </span>
-          <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
-            {(data?.teamActivity ?? []).length} people
-          </span>
-        </div>
-        <DataTable
-          columns={TEAM_COLUMNS}
-          data={data?.teamActivity ?? []}
-          paginate={false}
-          emptyLabel="No trips or tickets created or closed in the last 30 days"
-        />
-      </Card>
+      {/* Team activity: who is creating and closing trips and closing tickets, for a range of days */}
+      <TeamActivityCard />
 
       {/* 6. Vendor Summary */}
       <Card className="p-0 overflow-hidden">

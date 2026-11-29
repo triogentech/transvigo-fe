@@ -25,8 +25,6 @@ export interface DashboardPage {
     createdByUser?: { id: string; username: string } | null;
     closedByUser?: { id: string; username: string } | null;
   }>;
-  /** Per person, last 30 days: trips created, trips closed, tickets closed. */
-  teamActivity: Array<{ userId: string; username: string; tripsCreated: number; tripsClosed: number; ticketsClosed: number }>;
   tripActivity: Array<{ date: string; started: number; completed: number }>;
   expenseBreakdown: Array<{ txnTowards: TxnTowards; total: number; count: number }>;
   complianceAlerts: Array<{ vehicleId: string; vehicleNumber: string; documentType: string; expiryDate: string; daysLeft: number }>;
@@ -35,6 +33,13 @@ export interface DashboardPage {
 }
 
 export const getDashboardPage = () => get<DashboardPage>('/api/pages/dashboard');
+
+/** Who created / closed what, for a range of days (YYYY-MM-DD, both ends included). */
+export interface TeamActivityPage {
+  from: string; to: string;
+  rows: Array<{ userId: string; username: string; tripsCreated: number; tripsClosed: number; ticketsClosed: number }>;
+}
+export const getTeamActivityPage = (from: string, to: string) => get<TeamActivityPage>('/api/pages/team-activity', { from, to });
 
 export interface AnalyticsPage {
   fleet: { fuel: number; toll: number; job: number; invoice: number; tyre: number; total: number };
