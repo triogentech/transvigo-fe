@@ -112,6 +112,32 @@ const TRIP_COLUMNS = [
       </span>
     ),
   },
+  {
+    key: 'createdBy',
+    header: 'Created by',
+    render: (row) => (
+      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{row.createdByUser?.username ?? '—'}{row.createdByUser && row.createdByDriver ? ' · driver' : ''}</span>
+    ),
+  },
+  {
+    key: 'closedBy',
+    header: 'Closed by',
+    render: (row) => (
+      <span style={{ color: 'var(--text-muted)', fontSize: 12 }}>{row.currentStatus === 'completed' ? (row.closedByUser?.username ?? '—') : ''}</span>
+    ),
+  },
+];
+
+// Who is creating and closing the work: per person, last 30 days.
+const TEAM_COLUMNS = [
+  {
+    key: 'username',
+    header: 'Person',
+    render: (row) => <span style={{ fontSize: 13, color: 'var(--text-primary)' }}>{row.username}</span>,
+  },
+  { key: 'tripsCreated', header: 'Trips created', align: 'right', render: (row) => <span className="font-mono" style={{ fontSize: 13 }}>{row.tripsCreated || '—'}</span> },
+  { key: 'tripsClosed', header: 'Trips closed', align: 'right', render: (row) => <span className="font-mono" style={{ fontSize: 13 }}>{row.tripsClosed || '—'}</span> },
+  { key: 'ticketsClosed', header: 'Tickets closed', align: 'right', render: (row) => <span className="font-mono" style={{ fontSize: 13 }}>{row.ticketsClosed || '—'}</span> },
 ];
 
 // Vendor-wise summary: outstanding, bills raised, and spare parts issued per vendor.
@@ -613,6 +639,27 @@ export default function Dashboard() {
         </Card>
 
       </div>
+
+      {/* Team activity: who is creating and closing trips and closing tickets */}
+      <Card className="p-0 overflow-hidden">
+        <div className="flex items-center justify-between px-4 pt-3 pb-2">
+          <span
+            className="font-display font-bold uppercase"
+            style={{ fontSize: 13, color: 'var(--text-muted)', letterSpacing: '0.06em' }}
+          >
+            Team Activity · last 30 days
+          </span>
+          <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>
+            {(data?.teamActivity ?? []).length} people
+          </span>
+        </div>
+        <DataTable
+          columns={TEAM_COLUMNS}
+          data={data?.teamActivity ?? []}
+          paginate={false}
+          emptyLabel="No trips or tickets created or closed in the last 30 days"
+        />
+      </Card>
 
       {/* 6. Vendor Summary */}
       <Card className="p-0 overflow-hidden">
