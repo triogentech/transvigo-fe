@@ -5,7 +5,7 @@ import { getSelect, type SelectOption } from '../api/select.api';
 import { getTripBills, updateTripBill, type TripBillFilters } from '../api/trip-bills.api';
 import type { TripBill, TripBillStatus, TripBillSummary } from '../types/api.types';
 import { ErrorBanner, LoadingButton } from '../components/states';
-import { ColumnFilter, ActiveFilters, rangeLabel } from '../components/ColumnFilter';
+import { ColumnFilter, ActiveFilters } from '../components/ColumnFilter';
 import { SearchInput } from '../components/SearchInput';
 import { usePermissions } from '../context/PermissionsContext';
 
@@ -108,15 +108,10 @@ export default function PaymentTallyPage() {
   const text = (key: 'invoiceNumber' | 'tripNumber' | 'vehicleNumber', label: string) => (
     <ColumnFilter label={label} type="text" value={filters[key] ?? ''} onChange={(v: string) => patch({ [key]: v })} />
   );
-  const days = (from: 'tripStartFrom' | 'tripCloseFrom', to: 'tripStartTo' | 'tripCloseTo', label: string) => (
-    <ColumnFilter label={label} type="date" value={filters[from] ?? ''} onChange={(d: string) => patch({ [from]: d, [to]: d })} />
-  );
   const chips = [
     ...(filters.invoiceNumber ? [{ key: 'inv', label: 'Invoice', value: filters.invoiceNumber, onRemove: () => patch({ invoiceNumber: '' }) }] : []),
     ...(filters.tripNumber ? [{ key: 'trip', label: 'Trip', value: filters.tripNumber, onRemove: () => patch({ tripNumber: '' }) }] : []),
     ...(filters.vehicleNumber ? [{ key: 'veh', label: 'Vehicle', value: filters.vehicleNumber, onRemove: () => patch({ vehicleNumber: '' }) }] : []),
-    ...(filters.tripStartFrom || filters.tripStartTo ? [{ key: 'ts', label: 'Trip start', value: rangeLabel({ from: filters.tripStartFrom, to: filters.tripStartTo }), onRemove: () => patch({ tripStartFrom: '', tripStartTo: '' }) }] : []),
-    ...(filters.tripCloseFrom || filters.tripCloseTo ? [{ key: 'tc', label: 'Trip close', value: rangeLabel({ from: filters.tripCloseFrom, to: filters.tripCloseTo }), onRemove: () => patch({ tripCloseFrom: '', tripCloseTo: '' }) }] : []),
     ...(filters.loadProviderId ? [{ key: 'ven', label: 'Vendor', value: companies.find((c) => c.value === filters.loadProviderId)?.label ?? 'selected', onRemove: () => patch({ loadProviderId: '' }) }] : []),
     ...(filters.pendingMinDays ? [{ key: 'pd', label: 'Overdue', value: PENDING_OPTS.find((o) => o.value === filters.pendingMinDays)?.label ?? `${filters.pendingMinDays}+ days`, onRemove: () => patch({ pendingMinDays: '' }) }] : []),
     ...(filters.status ? [{ key: 'st', label: 'Payment', value: STATUS_OPTS.find((o) => o.value === filters.status)?.label ?? filters.status, onRemove: () => patch({ status: '' }) }] : []),
@@ -126,8 +121,8 @@ export default function PaymentTallyPage() {
   const columns = [
     { key: 'invoiceNumber', header: 'Invoice No', filter: text('invoiceNumber', 'Invoice No'), render: (r: TripBill) => <span className="font-mono" style={{ color: 'var(--teal)' }}>{r.invoiceNumber}</span> },
     { key: 'tripNumber', header: 'Trip No', filter: text('tripNumber', 'Trip No'), render: (r: TripBill) => mono(r.tripNumber) },
-    { key: 'tripStartDate', header: 'Trip Start', filter: days('tripStartFrom', 'tripStartTo', 'Trip Start'), render: (r: TripBill) => day(r.tripStartDate) },
-    { key: 'tripCloseDate', header: 'Trip Close', filter: days('tripCloseFrom', 'tripCloseTo', 'Trip Close'), render: (r: TripBill) => day(r.tripCloseDate) },
+    { key: 'tripStartDate', header: 'Trip Start', render: (r: TripBill) => day(r.tripStartDate) },
+    { key: 'tripCloseDate', header: 'Trip Close', render: (r: TripBill) => day(r.tripCloseDate) },
     {
       key: 'pendingDays', header: 'Overdue',
       filter: <ColumnFilter label="Overdue for" type="select" options={PENDING_OPTS} value={filters.pendingMinDays ?? ''} onChange={(v: string) => patch({ pendingMinDays: v })} />,

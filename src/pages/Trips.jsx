@@ -14,7 +14,7 @@ import {
 } from '../components/ui.jsx';
 import { SkeletonTable, ErrorBanner, EmptyState, LoadingButton } from '../components/states.tsx';
 import { SearchInput } from '../components/SearchInput';
-import { ColumnFilter, ActiveFilters, rangeLabel } from '../components/ColumnFilter';
+import { ColumnFilter, ActiveFilters } from '../components/ColumnFilter';
 import { AsyncSelect } from '../components/AsyncSelect.tsx';
 import { cx, formatINR, dateTime, shortDate, routeText } from '../lib/utils.js';
 import { useTripsPage } from '../hooks/useTripsPage.ts';
@@ -1270,7 +1270,7 @@ export default function Trips() {
   };
 
   // column filters (the status tabs and the search are separate); an empty value removes the filter
-  const COLUMN_KEYS = ['tripNumber', 'vehicleNumber', 'startFrom', 'startTo', 'endFrom', 'endTo', 'driverId', 'loadProviderId'];
+  const COLUMN_KEYS = ['tripNumber', 'vehicleNumber', 'driverId', 'loadProviderId'];
   const setCol = (patch) => {
     const next = { ...filters, page: 1 };
     for (const [k, v] of Object.entries(patch)) { if (v) next[k] = v; else delete next[k]; }
@@ -1281,8 +1281,6 @@ export default function Trips() {
   const chips = [
     ...(filters.tripNumber ? [{ key: 'tn', label: 'Trip', value: filters.tripNumber, onRemove: () => setCol({ tripNumber: '' }) }] : []),
     ...(filters.vehicleNumber ? [{ key: 'vn', label: 'Vehicle', value: filters.vehicleNumber, onRemove: () => setCol({ vehicleNumber: '' }) }] : []),
-    ...(filters.startFrom || filters.startTo ? [{ key: 'st', label: 'Start', value: rangeLabel({ from: filters.startFrom, to: filters.startTo }), onRemove: () => setCol({ startFrom: '', startTo: '' }) }] : []),
-    ...(filters.endFrom || filters.endTo ? [{ key: 'en', label: 'End', value: rangeLabel({ from: filters.endFrom, to: filters.endTo }), onRemove: () => setCol({ endFrom: '', endTo: '' }) }] : []),
     ...(filters.driverId ? [{ key: 'dr', label: 'Driver', value: optLabel(allDrivers, filters.driverId), onRemove: () => setCol({ driverId: '' }) }] : []),
     ...(filters.loadProviderId ? [{ key: 'lp', label: 'Vendor', value: optLabel(allLoadProviders, filters.loadProviderId), onRemove: () => setCol({ loadProviderId: '' }) }] : []),
   ];
@@ -1407,14 +1405,12 @@ export default function Trips() {
     {
       key: 'startTime',
       header: 'Start Time',
-      filter: <ColumnFilter label="Start time" type="date" value={filters.startFrom ?? ''} onChange={(d) => setCol({ startFrom: d, startTo: d })} />,
       className: 'whitespace-nowrap',
       render: (row) => <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{dateTime(row.estimatedStartTime)}</span>,
     },
     {
       key: 'endTime',
       header: 'End Time',
-      filter: <ColumnFilter label="End time" type="date" value={filters.endFrom ?? ''} onChange={(d) => setCol({ endFrom: d, endTo: d })} />,
       className: 'whitespace-nowrap',
       render: (row) => <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{dateTime(row.estimatedEndTime)}</span>,
     },
