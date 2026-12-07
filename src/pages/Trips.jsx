@@ -231,7 +231,7 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
 
   async function save() {
     if (document.querySelector('[role="dialog"] [data-time-bad="true"]')) {
-      toast({ title: 'Check the times', description: 'A date or a time is missing.', color: 'var(--danger)' });
+      toast({ title: 'Check the times', description: 'A date, a time or AM / PM is missing.', color: 'var(--danger)' });
       return;
     }
     const freight = Number(form.freight);
@@ -473,7 +473,7 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
     if (n === 1) {
       if (!form.start.trim()) e.start = 'Enter the start point';
       if (!form.end.trim()) e.end = 'Enter the end point';
-      if (!form.estStart) e.estStart = 'Pick the date and the time';
+      if (!form.estStart) e.estStart = 'Pick the date, the time and AM or PM';
       if (!(Number(form.duration) > 0)) e.duration = 'Enter the duration in hours (more than 0)';
       if (!(Number(form.distance) > 0)) e.distance = 'Enter the distance in km (more than 0)';
       if (touchingLocations && !locations.some((l) => l.trim())) e.locations = 'Enter at least one stop, or turn Touching Locations off';
@@ -649,9 +649,11 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
             <div>
               <label style={labelStyle}>Est. End <span style={{ color: 'var(--text-dim)' }}>(auto from duration)</span></label>
               <input
-                type="datetime-local"
+                type="text"
+                aria-label="Est. End"
                 style={{ ...inputStyle, opacity: 0.7, cursor: 'not-allowed' }}
-                value={form.estEnd}
+                value={form.estEnd ? new Date(form.estEnd).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\b(am|pm)\b/, (x) => x.toUpperCase()) : ''}
+                placeholder="Filled in from start + duration"
                 readOnly
                 disabled
                 title="Calculated automatically from Est. Start + Duration"
