@@ -14,6 +14,7 @@ import {
 } from '../components/ui.jsx';
 import { SkeletonTable, ErrorBanner, EmptyState, LoadingButton } from '../components/states.tsx';
 import { SearchInput } from '../components/SearchInput';
+import { DateTimeInput } from '../components/DateTimeInput';
 import { ColumnFilter, ActiveFilters, rangeLabel } from '../components/ColumnFilter';
 import { AsyncSelect } from '../components/AsyncSelect.tsx';
 import { cx, formatINR, dateTime, shortDate, routeText } from '../lib/utils.js';
@@ -45,15 +46,6 @@ function saveTripsPrefs(patch) {
 function toDatetimeLocalValue(date) {
   const pad = (n) => String(n).padStart(2, '0');
   return `${date.getFullYear()}-${pad(date.getMonth() + 1)}-${pad(date.getDate())}T${pad(date.getHours())}:${pad(date.getMinutes())}`;
-}
-
-/**
- * A date picker with no time. The value stays a local "YYYY-MM-DDTHH:mm" string: picking a date keeps the time
- * already recorded, and a first entry takes the current time (delay and penalty are worked out in hours).
- */
-function DateOnlyInput({ value, onChange, ...rest }) {
-  const pick = (day) => onChange(day ? `${day}T${value ? value.slice(11, 16) : toDatetimeLocalValue(new Date()).slice(11)}` : '');
-  return <input {...rest} type="date" value={value ? value.slice(0, 10) : ''} onChange={(e) => pick(e.target.value)} />;
 }
 
 // Format a minute count as a compact turnaround string, e.g. "3h 30m".
@@ -238,6 +230,10 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
   const iso = (v) => (v ? new Date(v).toISOString() : null);
 
   async function save() {
+    if (document.querySelector('[role="dialog"] [data-time-bad="true"]')) {
+      toast({ title: 'Check the times', description: 'A date or a time is missing.', color: 'var(--danger)' });
+      return;
+    }
     const freight = Number(form.freight);
     const advance = Number(form.advance);
     const tat = Number(form.tatHours);
@@ -321,7 +317,7 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
           </div>
           <div style={{ flex: 1 }}>
             <label style={labelStyle}>Planned start</label>
-            <DateOnlyInput style={inputStyle} value={form.estStart} onChange={(v) => set('estStart', v)} />
+            <DateTimeInput label="Planned start" style={inputStyle} value={form.estStart} onChange={(v) => set('estStart', v)} />
           </div>
         </div>
         <div style={{ display: 'flex', gap: 12 }}>
@@ -361,13 +357,13 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
         {started && (
           <div style={{ display: 'flex', gap: 12 }}>
             <div style={{ flex: 1 }}>
-              <label style={labelStyle}>Dispatch date</label>
-              <DateOnlyInput style={inputStyle} value={form.dispatch} onChange={(v) => set('dispatch', v)} />
+              <label style={labelStyle}>Dispatch time</label>
+              <DateTimeInput label="Dispatch" style={inputStyle} value={form.dispatch} onChange={(v) => set('dispatch', v)} />
             </div>
             {trip.currentStatus === 'completed' && (
               <div style={{ flex: 1 }}>
-                <label style={labelStyle}>Closing date</label>
-                <DateOnlyInput style={inputStyle} value={form.closing} onChange={(v) => set('closing', v)} />
+                <label style={labelStyle}>Closing time</label>
+                <DateTimeInput label="Closing" style={inputStyle} value={form.closing} onChange={(v) => set('closing', v)} />
               </div>
             )}
           </div>
@@ -386,11 +382,11 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
               </div>
               <div>
                 {i === 0 && <label style={labelStyle}>In</label>}
-                <DateOnlyInput style={inputStyle} value={p.inTime} onChange={(v) => setPoint(i, 'inTime', v)} />
+                <DateTimeInput label="Reached" style={inputStyle} value={p.inTime} onChange={(v) => setPoint(i, 'inTime', v)} />
               </div>
               <div>
                 {i === 0 && <label style={labelStyle}>Out</label>}
-                <DateOnlyInput style={inputStyle} value={p.outTime} onChange={(v) => setPoint(i, 'outTime', v)} />
+                <DateTimeInput label="Left" style={inputStyle} value={p.outTime} onChange={(v) => setPoint(i, 'outTime', v)} />
               </div>
               <button type="button" className="btn-ghost px-2 py-1" style={{ fontSize: 12, color: 'var(--danger)' }} onClick={() => setPoints((ps) => ps.filter((_, j) => j !== i))}>Remove</button>
             </div>
@@ -477,7 +473,7 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
     if (n === 1) {
       if (!form.start.trim()) e.start = 'Enter the start point';
       if (!form.end.trim()) e.end = 'Enter the end point';
-      if (!form.estStart) e.estStart = 'Select the estimated start';
+      if (!form.estStart) e.estStart = 'Pick the date and the time';
       if (!(Number(form.duration) > 0)) e.duration = 'Enter the duration in hours (more than 0)';
       if (!(Number(form.distance) > 0)) e.distance = 'Enter the distance in km (more than 0)';
       if (touchingLocations && !locations.some((l) => l.trim())) e.locations = 'Enter at least one stop, or turn Touching Locations off';
@@ -647,15 +643,15 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
           <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
             <div>
               <label style={labelStyle}>Est. Start <span style={{ color: 'var(--danger)' }}>*</span></label>
-              <DateOnlyInput style={{ ...inputStyle, ...bad('estStart') }} value={form.estStart} onChange={(v) => setEstStart(v)} />
+              <DateTimeInput label="Est. Start" style={{ ...inputStyle, ...bad('estStart') }} value={form.estStart} onChange={(v) => setEstStart(v)} />
               <Err k="estStart" />
             </div>
             <div>
               <label style={labelStyle}>Est. End <span style={{ color: 'var(--text-dim)' }}>(auto from duration)</span></label>
               <input
-                type="date"
+                type="datetime-local"
                 style={{ ...inputStyle, opacity: 0.7, cursor: 'not-allowed' }}
-                value={form.estEnd ? form.estEnd.slice(0, 10) : ''}
+                value={form.estEnd}
                 readOnly
                 disabled
                 title="Calculated automatically from Est. Start + Duration"
@@ -1754,13 +1750,14 @@ export default function Trips() {
             </AlertDialog.Title>
             <AlertDialog.Description style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 8 }}>
               Mark trip <span className="font-mono" style={{ color: 'var(--text-primary)' }}>{completeTrip?.tripNumber}</span> as completed.
-              Enter the actual end date.
+              Enter the actual end time.
             </AlertDialog.Description>
             <div style={{ marginTop: 16 }}>
               <label style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, display: 'block' }}>
-                Actual End Date <span style={{ color: 'var(--danger)' }}>*</span>
+                Actual End Time <span style={{ color: 'var(--danger)' }}>*</span>
               </label>
-              <DateOnlyInput
+              <DateTimeInput
+                label="Actual end"
                 value={completeTime}
                 onChange={setCompleteTime}
                 style={{
