@@ -231,7 +231,7 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
 
   async function save() {
     if (document.querySelector('[role="dialog"] [data-time-bad="true"]')) {
-      toast({ title: 'Check the times', description: 'A date, a time or AM / PM is missing.', color: 'var(--danger)' });
+      toast({ title: 'Check the times', description: 'A date or a time is missing or cannot be read.', color: 'var(--danger)' });
       return;
     }
     const freight = Number(form.freight);
@@ -473,7 +473,7 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
     if (n === 1) {
       if (!form.start.trim()) e.start = 'Enter the start point';
       if (!form.end.trim()) e.end = 'Enter the end point';
-      if (!form.estStart) e.estStart = 'Pick the date, the time and AM or PM';
+      if (!form.estStart) e.estStart = 'Pick the date and type the time';
       if (!(Number(form.duration) > 0)) e.duration = 'Enter the duration in hours (more than 0)';
       if (!(Number(form.distance) > 0)) e.distance = 'Enter the distance in km (more than 0)';
       if (touchingLocations && !locations.some((l) => l.trim())) e.locations = 'Enter at least one stop, or turn Touching Locations off';
@@ -652,7 +652,7 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
                 type="text"
                 aria-label="Est. End"
                 style={{ ...inputStyle, opacity: 0.7, cursor: 'not-allowed' }}
-                value={form.estEnd ? new Date(form.estEnd).toLocaleString('en-IN', { day: '2-digit', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit', hour12: true }).replace(/\b(am|pm)\b/, (x) => x.toUpperCase()) : ''}
+                value={form.estEnd ? `${new Date(form.estEnd).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}, ${form.estEnd.slice(11, 16)}` : ''}
                 placeholder="Filled in from start + duration"
                 readOnly
                 disabled
