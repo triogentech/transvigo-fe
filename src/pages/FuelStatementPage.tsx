@@ -16,18 +16,59 @@ const Modal: React.FC<any> = UI.Modal;
 const money = (n: number) => formatINR(n, { paise: true });
 const dmy = (iso: string) => iso.split('-').reverse().join('/'); // 2026-10-14 -> 14/10/2026, the way the client's sheet writes it
 const label = { color: 'var(--text-muted)' } as const;
-const th: React.CSSProperties = { textAlign: 'left', padding: '8px 10px', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-dim)', position: 'sticky', top: 0, background: 'var(--bg-card, #fff)' };
+const th: React.CSSProperties = { textAlign: 'left', padding: '8px 10px', fontSize: 12, fontWeight: 600, color: 'var(--text-dim)', position: 'sticky', top: 0, background: 'var(--bg-surface, #fff)', whiteSpace: 'nowrap' };
 const td: React.CSSProperties = { padding: '7px 10px', borderTop: '1px solid var(--border, #e5e7eb)' };
-const num: React.CSSProperties = { ...td, textAlign: 'right', fontFamily: 'var(--font-mono)' };
+const num: React.CSSProperties = { ...td, textAlign: 'right', fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' };
 
-function Total({ name, text, value, litres }: { name: string; text: string; value: number; litres?: boolean }) {
+// One figure of the statement. The caption keeps the client's own wording; the plain line under it says what it means.
+function Figure({ name, caption, plain, value, litres, tone }: { name: string; caption: string; plain: string; value: number; litres?: boolean; tone?: string }) {
   return (
-    <div className="flex justify-between gap-6" style={{ padding: '6px 0' }}>
-      <span style={{ fontWeight: 700 }}>{text}</span>
-      <span data-total={name} data-value={value} className="font-mono" style={{ fontWeight: 700 }}>{litres ? `${value.toLocaleString('en-IN')} L` : money(value)}</span>
+    <div style={{ minWidth: 0 }}>
+      <div style={{ fontSize: 11, fontWeight: 700, letterSpacing: '0.06em', color: 'var(--text-dim)' }}>{caption}</div>
+      <div data-total={name} data-value={value} style={{ fontFamily: 'var(--font-mono)', fontVariantNumeric: 'tabular-nums', fontSize: 24, fontWeight: 700, lineHeight: 1.25, color: tone ?? 'var(--text-primary)' }}>
+        {litres ? `${value.toLocaleString('en-IN', { maximumFractionDigits: 2 })} L` : money(value)}
+      </div>
+      <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>{plain}</div>
     </div>
   );
 }
+
+const op: React.CSSProperties = { fontSize: 22, color: 'var(--text-dim)', alignSelf: 'center', paddingTop: 14 };
+
+/** The answer first: who owes whom, in a sentence, then the sum that gets there. */
+function Verdict({ vendor, data }: { vendor: string; data: FuelStatement }) {
+  const owe = data.balance > 0.005, ahead = data.balance < -0.005;
+  const tone = owe ? 'var(--warning, #b45309)' : ahead ? 'var(--green-dark, #15803d)' : 'var(--text-primary)';
+  const abs = Math.abs(data.balance);
+  const text = owe ? `You owe ${vendor}` : ahead ? `${vendor} holds your advance` : 'All settled with';
+  return (
+    <section className="tv-card" aria-label="Balance" style={{ padding: 0, overflow: 'hidden' }}>
+      <div style={{ padding: '18px 22px 14px', borderBottom: '1px solid var(--border, #e5e7eb)' }}>
+        <div style={{ fontSize: 14, color: 'var(--text-muted)' }}>{text}{!owe && !ahead ? ` ${vendor}` : ''}</div>
+        <div style={{ fontSize: 36, fontWeight: 800, lineHeight: 1.15, fontVariantNumeric: 'tabular-nums', color: tone }}>{owe || ahead ? money(abs) : money(0)}</div>
+        <div style={{ fontSize: 13, color: 'var(--text-dim)', maxWidth: '65ch' }}>
+          {owe ? 'Fuel taken is more than what you have paid so far.' : ahead ? 'You have paid more than the fuel taken so far, so the vendor owes you this much in fuel.' : 'Fuel taken and payments made are equal.'}
+          {data.from ? ` Counted from ${dmy(data.from)}, after an opening balance of ${money(data.openingBalance)}.` : ''}
+        </div>
+      </div>
+      <div className="flex flex-wrap" style={{ gap: '14px 28px', padding: '16px 22px', alignItems: 'flex-start' }}>
+        <Figure name="litres" caption="TOTAL LTR" plain="Diesel taken" value={data.totals.litres} litres />
+        <Figure name="amount" caption="TOTAL IN AMOUNT" plain="Worth of that fuel" value={data.totals.amount} />
+        <span style={op} aria-hidden>−</span>
+        <Figure name="paid" caption="TOTAL PAYMENT" plain="Paid to the vendor" value={data.totals.paid} tone="var(--green-dark, #15803d)" />
+        <span style={op} aria-hidden>=</span>
+        <Figure name="balance" caption="TOTAL BALANCE" plain={owe ? 'Still to pay' : ahead ? 'Paid in advance' : 'Nothing due'} value={data.balance} tone={tone} />
+      </div>
+    </section>
+  );
+}
+
+const cardHead = (title: string, note: string) => (
+  <div className="flex items-baseline justify-between gap-3" style={{ padding: '12px 14px', borderBottom: '1px solid var(--border, #e5e7eb)' }}>
+    <h2 style={{ fontSize: 15, fontWeight: 700 }}>{title}</h2>
+    <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{note}</span>
+  </div>
+);
 
 export default function FuelStatementPage() {
   const toast = useToast();
@@ -170,52 +211,51 @@ export default function FuelStatementPage() {
       </div>
 
       {error && <ErrorBanner message={error} onRetry={load} />}
-      {!stationId && <div className="tv-card" style={{ padding: 24, color: 'var(--text-dim)' }}>Choose a vendor to see what was taken, what was paid and what is still owed.</div>}
+      {!stationId && <div className="tv-card" style={{ padding: 28 }}><div style={{ fontSize: 16, fontWeight: 700 }}>Pick a fuel vendor</div><div style={{ color: 'var(--text-dim)', marginTop: 4, maxWidth: '60ch' }}>You will see how much diesel was taken, what was paid, and what is still owed, with every fill and payment listed below.</div></div>}
 
       {data && (
         <>
-          <div className="grid gap-4" style={{ gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', alignItems: 'start' }}>
-            <div className="tv-card" style={{ padding: 0, maxHeight: 560, overflow: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                <thead><tr>
-                  <th style={th}>Date</th><th style={th}>Vehicle no</th><th style={{ ...th, textAlign: 'right' }}>Diesel (ltr)</th>
-                  <th style={{ ...th, textAlign: 'right' }}>Rate</th><th style={{ ...th, textAlign: 'right' }}>Amount</th><th style={th}>Trip id</th>
-                </tr></thead>
-                <tbody>
-                  {data.fuel.map((f, i) => (
-                    <tr key={i} data-row="fuel">
-                      <td style={td}>{dmy(f.date)}</td><td style={{ ...td, fontWeight: 600 }}>{f.vehicleNumber || '—'}</td>
-                      <td style={num}>{f.litres}</td><td style={num}>{f.rate}</td><td style={num}>{money(f.amount)}</td>
-                      <td style={td}>{f.tripNumber ?? ''}</td>
-                    </tr>
-                  ))}
-                  {data.fuel.length === 0 && <tr><td colSpan={6} style={{ ...td, color: 'var(--text-dim)' }}>No fuel taken in this period.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-            <div className="tv-card" style={{ padding: 0, maxHeight: 560, overflow: 'auto' }}>
-              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
-                <thead><tr><th style={th}>Trans date</th><th style={{ ...th, textAlign: 'right' }}>Amount</th><th style={th}>Mode / ref</th></tr></thead>
-                <tbody>
-                  {data.payments.map((p, i) => (
-                    <tr key={i} data-row="payment">
-                      <td style={td}>{dmy(p.paidOn)}</td><td style={num}>{money(p.amount)}</td>
-                      <td style={{ ...td, color: 'var(--text-dim)' }}>{[p.mode, p.reference].filter(Boolean).join(' · ')}</td>
-                    </tr>
-                  ))}
-                  {data.payments.length === 0 && <tr><td colSpan={3} style={{ ...td, color: 'var(--text-dim)' }}>No payments in this period.</td></tr>}
-                </tbody>
-              </table>
-            </div>
-          </div>
+          <Verdict vendor={(stations.find((x) => x.value === stationId)?.label ?? 'the vendor').split(' · ')[0]!} data={data} />
 
-          <div className="tv-card" style={{ padding: 16, maxWidth: 520, marginLeft: 'auto' }}>
-            {data.from && <div className="flex justify-between gap-6" style={{ padding: '6px 0', color: 'var(--text-dim)' }}><span>Balance before {dmy(data.from)}</span><span className="font-mono">{money(data.openingBalance)}</span></div>}
-            <Total name="litres" text="TOTAL LTR" value={data.totals.litres} litres />
-            <Total name="amount" text="TOTAL IN AMOUNT" value={data.totals.amount} />
-            <Total name="paid" text="TOTAL PAYMENT" value={data.totals.paid} />
-            <div style={{ borderTop: '2px solid var(--border, #e5e7eb)', marginTop: 4 }}><Total name="balance" text="TOTAL BALANCE" value={data.balance} /></div>
-            {data.balance < 0 && <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>A negative balance means more was paid than was taken.</div>}
+          <div className="grid gap-4" style={{ gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 460px), 1fr))', alignItems: 'start' }}>
+            <section className="tv-card" style={{ padding: 0, overflow: 'hidden' }}>
+              {cardHead('Fuel taken', `${data.fuel.length.toLocaleString('en-IN')} fills · ${data.totals.litres.toLocaleString('en-IN', { maximumFractionDigits: 0 })} L`)}
+              <div style={{ maxHeight: 520, overflow: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead><tr>
+                    <th style={th}>Date</th><th style={th}>Vehicle no</th><th style={{ ...th, textAlign: 'right' }}>Diesel (ltr)</th>
+                    <th style={{ ...th, textAlign: 'right' }}>Rate</th><th style={{ ...th, textAlign: 'right' }}>Amount</th><th style={th}>Trip id</th>
+                  </tr></thead>
+                  <tbody>
+                    {data.fuel.map((f, i) => (
+                      <tr key={i} data-row="fuel">
+                        <td style={td}>{dmy(f.date)}</td><td style={{ ...td, fontWeight: 600 }}>{f.vehicleNumber || '—'}</td>
+                        <td style={num}>{f.litres}</td><td style={num}>{f.rate}</td><td style={{ ...num, fontWeight: 600 }}>{money(f.amount)}</td>
+                        <td style={{ ...td, color: 'var(--text-dim)' }}>{f.tripNumber ?? ''}</td>
+                      </tr>
+                    ))}
+                    {data.fuel.length === 0 && <tr><td colSpan={6} style={{ ...td, color: 'var(--text-dim)' }}>No fuel taken in this period.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
+            <section className="tv-card" style={{ padding: 0, overflow: 'hidden' }}>
+              {cardHead('Payments made', `${data.payments.length.toLocaleString('en-IN')} payments · ${money(data.totals.paid)}`)}
+              <div style={{ maxHeight: 520, overflow: 'auto' }}>
+                <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                  <thead><tr><th style={th}>Trans date</th><th style={{ ...th, textAlign: 'right' }}>Amount</th><th style={th}>Mode / ref</th></tr></thead>
+                  <tbody>
+                    {data.payments.map((p, i) => (
+                      <tr key={i} data-row="payment">
+                        <td style={td}>{dmy(p.paidOn)}</td><td style={{ ...num, fontWeight: 600 }}>{money(p.amount)}</td>
+                        <td style={{ ...td, color: 'var(--text-dim)' }}>{[p.mode, p.reference].filter(Boolean).join(' · ')}</td>
+                      </tr>
+                    ))}
+                    {data.payments.length === 0 && <tr><td colSpan={3} style={{ ...td, color: 'var(--text-dim)' }}>No payments in this period.</td></tr>}
+                  </tbody>
+                </table>
+              </div>
+            </section>
           </div>
         </>
       )}
