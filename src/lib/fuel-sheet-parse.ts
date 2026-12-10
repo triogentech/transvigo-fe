@@ -3,7 +3,7 @@
 export interface FuelRowIn { rowNo: number; date: unknown; vehicleNo: unknown; litres: unknown; rate: unknown; amount: unknown; tripNo?: unknown }
 export interface PaymentRowIn { rowNo: number; paidOn: string; amount: number; mode: string | null }
 /** A date the reader changed. reason: swapped = day and month were the wrong way round; row-above = the cell had no readable date, so the date of the row above is used. */
-export interface DateFix { rowNo: number; kind: 'fuel' | 'payment'; from: string; to: string; reason: 'swapped' | 'row-above' }
+export interface DateFix { rowNo: number; kind: 'fuel' | 'payment'; from: string; to: string; reason: 'swapped' | 'row-above' | 'out-of-order' }
 export interface FuelSheet { fuel: FuelRowIn[]; payments: PaymentRowIn[]; dateFixes: DateFix[] }
 
 const norm = (v: unknown) => String(v ?? '').toLowerCase().replace(/[^a-z0-9]/g, '');
@@ -37,23 +37,29 @@ const toNumber = (v: unknown): number | null => {
 const dayNumber = (iso: string) => Date.UTC(Number(iso.slice(0, 4)), Number(iso.slice(5, 7)) - 1, Number(iso.slice(8, 10))) / 86_400_000;
 
 /**
- * The sheets were typed day-first, but a real date cell sometimes holds day and month the wrong way round
- * (8 Nov stored as 11 Aug). Such a cell sits far from the dates around it while its swapped self sits right beside them.
- * Only cells that are real dates with a day of 12 or less are looked at, and only when the swap clearly fits better.
+ * The sheets were typed day-first, but a real date cell often holds day and month the wrong way round
+ * (1 Nov stored as 11 Jan), sometimes for a whole run of rows. Cells that cannot be mistaken (text such as "14/10/2026",
+ * or a day above 12) are anchors. A real date with a day of 12 or less is moved only when, as stored, it falls outside
+ * the anchors on either side of it (the sheet runs oldest to newest). Swapped if that fits; if neither reading fits it
+ * takes the date of the anchor before it. Every change is listed for the user to check.
  */
 function fixSwappedDates(cells: { rowNo: number; iso: string | null; real: boolean }[], kind: DateFix['kind']): DateFix[] {
   const fixes: DateFix[] = [];
   const known = cells.filter((c): c is { rowNo: number; iso: string; real: boolean } => c.iso !== null);
+  const sure = (c: { iso: string; real: boolean }) => !c.real || Number(c.iso.slice(8, 10)) > 12 || c.iso.slice(5, 7) === c.iso.slice(8, 10);
+  const SLACK = 4;
   known.forEach((c, i) => {
-    if (!c.real) return;
+    if (sure(c)) return;
     const day = Number(c.iso.slice(8, 10)), month = Number(c.iso.slice(5, 7));
-    if (day > 12 || day === month) return;
-    const near = [...known.slice(Math.max(0, i - 4), i), ...known.slice(i + 1, i + 5)].map((n) => dayNumber(n.iso));
-    if (near.length < 2) return;
-    const swapped = valid(Number(c.iso.slice(0, 4)), day, month); // month <- day, day <- month
-    if (!swapped) return;
-    const dist = (iso: string) => Math.min(...near.map((n) => Math.abs(dayNumber(iso) - n)));
-    if (dist(c.iso) > 20 && dist(swapped) <= 10) { fixes.push({ rowNo: c.rowNo, kind, from: c.iso, to: swapped, reason: 'swapped' }); c.iso = swapped; }
+    const prev = [...known.slice(0, i)].reverse().find(sure), next = known.slice(i + 1).find(sure);
+    if (!prev && !next) return;
+    const swapped = valid(Number(c.iso.slice(0, 4)), day, month) ?? c.iso; // month <- day, day <- month
+    const fits = (iso: string) => (!prev || dayNumber(iso) >= dayNumber(prev.iso) - SLACK) && (!next || dayNumber(iso) <= dayNumber(next.iso) + SLACK);
+    if (fits(c.iso)) return;
+    const to = fits(swapped) ? swapped : prev?.iso;
+    if (!to) return;
+    fixes.push({ rowNo: c.rowNo, kind, from: c.iso, to, reason: fits(swapped) ? 'swapped' : 'out-of-order' });
+    c.iso = to;
   });
   return fixes;
 }
