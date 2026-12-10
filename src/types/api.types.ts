@@ -655,6 +655,7 @@ export interface TripBill {
   id: string; tripId: string; invoiceNumber: string; billDate: string;
   tripStartDate: string | null; route: string; tripNumber: string; tripCloseDate: string | null;
   freight: number; advance: number; balance: number;
+  gstApplicable: boolean; gstRate: number; gstAmount: number;
   tdsApplicable: boolean; tdsAmount: number;
   penaltyAmount: number; penaltyRemark: string | null;
   transferDate: string | null; rentPaidAmount: number;

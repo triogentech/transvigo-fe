@@ -146,6 +146,7 @@ export default function PaymentTallyPage() {
     { key: 'freight', header: 'Freight', render: (r: TripBill) => mono(inr(r.freight)) },
     { key: 'advance', header: 'Advance', render: (r: TripBill) => mono(inr(r.advance)) },
     { key: 'balance', header: 'Balance', render: (r: TripBill) => mono(inr(r.balance)) },
+    { key: 'gstAmount', header: 'GST', render: (r: TripBill) => (r.gstApplicable ? <span title={`${r.gstRate}% of the freight`}>{mono(`+ ${inr(r.gstAmount)}`)}<span style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.gstRate}%</span></span> : '—') },
     { key: 'tdsAmount', header: 'TDS 1%', render: (r: TripBill) => mono(r.tdsApplicable ? `− ${inr(r.tdsAmount)}` : '—') },
     { key: 'penalty', header: 'Penalty', render: (r: TripBill) => (r.penaltyAmount ? <span title={r.penaltyRemark ?? ''}>{mono(`− ${inr(r.penaltyAmount)}`)}{r.penaltyRemark ? <span style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.penaltyRemark.length > 24 ? `${r.penaltyRemark.slice(0, 24)}…` : r.penaltyRemark}</span> : null}</span> : '—') },
     { key: 'totalToPay', header: 'Total to pay', render: (r: TripBill) => <span className="font-mono" style={{ fontWeight: 600 }}>{inr(r.totalToPay)}</span> },
@@ -163,7 +164,7 @@ export default function PaymentTallyPage() {
   // live preview of the tally while editing
   const preview = edit && form ? (() => {
     const tds = form.tdsApplicable ? Math.round(edit.freight * 0.01) : 0;
-    const total = Math.max(0, edit.balance - tds - (Number(form.penaltyAmount) || 0));
+    const total = Math.max(0, edit.balance + edit.gstAmount - tds - (Number(form.penaltyAmount) || 0));
     return { tds, total, remaining: Math.max(0, total - (Number(form.rentPaidAmount) || 0)) };
   })() : null;
 
@@ -204,7 +205,7 @@ export default function PaymentTallyPage() {
       </div>
 
       <div style={{ overflowX: 'auto' }}>
-        <div style={{ minWidth: 2200 }}>
+        <div style={{ minWidth: 2350 }}>
         <DataTable columns={columns} data={rows} loading={loading} emptyLabel="No bills yet. A bill is raised automatically when a trip is completed." pageSize={12} />
         </div>
       </div>
@@ -224,6 +225,7 @@ export default function PaymentTallyPage() {
               <span>Freight</span><span className="font-mono">{inr(edit.freight)}</span>
               <span>Advance</span><span className="font-mono">− {inr(edit.advance)}</span>
               <span>Balance</span><span className="font-mono">{inr(edit.balance)}</span>
+              {edit.gstApplicable && <><span>GST {edit.gstRate}% on freight</span><span className="font-mono">+ {inr(edit.gstAmount)}</span></>}
               <span>TDS 1% on freight</span><span className="font-mono">− {inr(preview.tds)}</span>
               <span>Penalty</span><span className="font-mono">− {inr(Number(form.penaltyAmount) || 0)}</span>
               <span style={{ fontWeight: 600 }}>Total to pay</span><span className="font-mono" style={{ fontWeight: 600 }}>{inr(preview.total)}</span>
