@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getSelect, type SelectOption } from '../api/select.api';
 import { addFuelEntry, addFuelPayment, getFuelStatement, importFuelRows, type FuelStatement, type ImportReport } from '../api/fuel-statement.api';
-import { readFuelSheet, type FuelSheet } from '../lib/fuel-excel';
+import { readTab, readWorkbook, type FuelSheet, type Workbook } from '../lib/fuel-excel';
 import { useToast } from '../context/ToastContext';
 import { errMessage } from '../api/client';
 import { formatINR } from '../lib/utils.js';
@@ -44,6 +44,8 @@ export default function FuelStatementPage() {
   const [entry, setEntry] = useState({ date: '', vehicleId: '', vehicleLabel: '', litres: '', rate: '', amount: '' });
   const [saving, setSaving] = useState(false);
   const [upOpen, setUpOpen] = useState(false);
+  const [book, setBook] = useState<Workbook[]>([]);
+  const [tab, setTab] = useState('');
   const [sheet, setSheet] = useState<FuelSheet | null>(null);
   const [report, setReport] = useState<ImportReport | null>(null);
   const [upError, setUpError] = useState<string | null>(null);
@@ -62,13 +64,24 @@ export default function FuelStatementPage() {
   useEffect(() => { void load(); }, [load]);
 
   // Read the chosen file in the browser, then ask the server what importing it would do (nothing is saved yet).
-  const chooseFile = async (file: File | undefined) => {
-    if (!file) return;
-    setUpError(null); setSheet(null); setReport(null);
+  const chooseTab = async (name: string, tabs: Workbook[] = book) => {
+    setTab(name); setUpError(null); setSheet(null); setReport(null);
+    const found = tabs.find((t) => t.name === name);
+    if (!found) return;
     try {
-      const parsed = await readFuelSheet(file);
+      const parsed = readTab(found.rows);
       setSheet(parsed);
       setReport(parsed.fuel.length ? await importFuelRows(stationId, true, parsed.fuel) : null);
+    } catch (e) { setUpError(errMessage(e)); }
+  };
+
+  const chooseFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUpError(null); setSheet(null); setReport(null); setBook([]); setTab('');
+    try {
+      const tabs = await readWorkbook(file);
+      setBook(tabs);
+      if (tabs.length === 1) await chooseTab(tabs[0]!.name, tabs);
     } catch (e) { setUpError(errMessage(e)); }
   };
 
@@ -79,10 +92,10 @@ export default function FuelStatementPage() {
       if (sheet.fuel.length) await importFuelRows(stationId, false, sheet.fuel);
       let failed = 0;
       for (const p of sheet.payments) {
-        try { await addFuelPayment(stationId, { paidOn: p.paidOn, amount: p.amount }); } catch { failed += 1; }
+        try { await addFuelPayment(stationId, { paidOn: p.paidOn, amount: p.amount, mode: p.mode }); } catch { failed += 1; }
       }
       toast[failed ? 'error' : 'success'](failed ? `Imported, but ${failed} payment(s) could not be saved` : 'Sheet imported');
-      setUpOpen(false); setSheet(null); setReport(null);
+      setUpOpen(false); setSheet(null); setReport(null); setBook([]); setTab('');
       await load();
     } catch (e) { toast.error(errMessage(e)); } finally { setSaving(false); }
   };
@@ -130,7 +143,7 @@ export default function FuelStatementPage() {
         breadcrumbs={['Operations', 'Fuel Vendor Statement']}
         actions={stationId ? (
           <div className="flex" style={{ gap: 8 }}>
-            <button className="btn-brand" onClick={() => { setSheet(null); setReport(null); setUpError(null); setUpOpen(true); }}>Upload sheet</button>
+            <button className="btn-brand" onClick={() => { setSheet(null); setReport(null); setUpError(null); setBook([]); setTab(''); setUpOpen(true); }}>Upload sheet</button>
             <button className="btn-brand" onClick={() => setEntryOpen(true)}>+ Add entry</button>
             <button className="btn-brand" onClick={() => setPayOpen(true)}>+ Add payment</button>
           </div>
@@ -212,6 +225,15 @@ export default function FuelStatementPage() {
         <div className="flex flex-col gap-3">
           <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Choose the Excel file (.xlsx) with DATE, VEHICLE NO, DIESEL QUANTITY, RATE, AMOUNT and, beside it, TRANS DATE and AMOUNT for payments. You will see what it would add before anything is saved.</div>
           <input type="file" aria-label="Sheet file" accept=".xlsx" onChange={(e) => void chooseFile(e.target.files?.[0])} />
+          {book.length > 1 && (
+            <div>
+              <div className="text-xs mb-1" style={label}>Which tab is this vendor's? (a vendor's fuel and its payments may be on separate tabs: import one, then the other)</div>
+              <select className="tv-input w-full" aria-label="Sheet tab" value={tab} onChange={(e) => void chooseTab(e.target.value)}>
+                <option value="">Choose a tab</option>
+                {book.map((t) => <option key={t.name} value={t.name}>{t.name.trim()}</option>)}
+              </select>
+            </div>
+          )}
           {upError && <ErrorBanner message={upError} />}
           {sheet && (
             <div data-report style={{ fontSize: 13 }}>
@@ -219,6 +241,7 @@ export default function FuelStatementPage() {
               <div><b data-report-pay>{sheet.payments.length}</b> payments will be added, {money(sheet.payments.reduce((t, p) => t + p.amount, 0))} in all.</div>
               {report && report.mismatches.length > 0 && <div style={{ marginTop: 8 }}><b>Amount is not litres × rate</b> (added as typed):{report.mismatches.map((m) => <div key={m.rowNo} data-mismatch>Row {m.rowNo}: sheet says {money(m.typed)}, litres × rate is {money(m.expected)}</div>)}</div>}
               {report && report.skipped.length > 0 && <div style={{ marginTop: 8 }}><b>Not added:</b>{report.skipped.slice(0, 50).map((k) => <div key={k.rowNo} data-skipped>Row {k.rowNo}: {k.reason}</div>)}{report.skipped.length > 50 && <div>…and {report.skipped.length - 50} more</div>}</div>}
+              {sheet.dateFixes.length > 0 && <div data-datefixes style={{ marginTop: 8 }}><b>{sheet.dateFixes.length} dates were corrected</b> (check them):{sheet.dateFixes.slice(0, 40).map((f) => <div key={f.kind + f.rowNo}>Row {f.rowNo} ({f.kind}): {f.reason === 'swapped' ? `${dmy(f.from)} → ${dmy(f.to)} (day and month were swapped)` : `date "${f.from}" could not be read, using ${dmy(f.to)} from the row above`}</div>)}{sheet.dateFixes.length > 40 && <div>…and {sheet.dateFixes.length - 40} more</div>}</div>}
               {report && report.unknownVehicles.length > 0 && <div data-unknown style={{ marginTop: 8 }}>Add these vehicles first, then upload again: {report.unknownVehicles.join(', ')}</div>}
             </div>
           )}

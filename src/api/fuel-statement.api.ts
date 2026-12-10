@@ -23,7 +23,8 @@ export const addFuelPayment = (stationId: string, body: { paidOn: string; amount
 
 export const addFuelEntry = (body: CreateFuelLogBody) => post('/api/fuel-logs', body);
 
-export interface ImportRowIn { rowNo: number; date: unknown; vehicleNo: unknown; litres: unknown; rate: unknown; amount: unknown; tripNo?: unknown }
+export type { FuelRowIn as ImportRowIn } from "../lib/fuel-sheet-parse";
+import type { FuelRowIn as ImportRowIn } from "../lib/fuel-sheet-parse";
 export interface ImportReport {
   dryRun: boolean;
   willAdd: number;
