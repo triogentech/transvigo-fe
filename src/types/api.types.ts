@@ -655,7 +655,9 @@ export interface TripBill {
   id: string; tripId: string; invoiceNumber: string; billDate: string;
   tripStartDate: string | null; route: string; tripNumber: string; tripCloseDate: string | null;
   freight: number; advance: number; balance: number;
-  gstApplicable: boolean; gstRate: number; gstAmount: number;
+  gstApplicable: boolean; gstRate: number; gstAmount: number; gstReceived: number; gstRemaining: number; gstTransferDate: string | null;
+  /** Freight remaining plus GST remaining. */
+  totalOutstanding: number;
   tdsApplicable: boolean; tdsAmount: number;
   penaltyAmount: number; penaltyRemark: string | null;
   transferDate: string | null; rentPaidAmount: number;
@@ -666,6 +668,7 @@ export interface TripBill {
 }
 export interface TripBillSummary {
   bills: number; totalBilled: number; totalReceived: number; totalRemaining: number;
+  gstBilled: number; gstReceived: number; gstRemaining: number;
   pending: number; partial: number; paid: number;
   /** What is still to receive, by how many days it has been waiting since the trip closed. */
   aging: { key: string; fromDays: number; toDays: number | null; bills: number; amount: number }[];
@@ -673,5 +676,6 @@ export interface TripBillSummary {
 export interface UpdateTripBillBody {
   invoiceNumber?: string; penaltyAmount?: number; penaltyRemark?: string | null;
   transferDate?: string | null; rentPaidAmount?: number;
+  gstTransferDate?: string | null; gstPaidAmount?: number;
   tdsApplicable?: boolean;
 }
