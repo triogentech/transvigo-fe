@@ -38,6 +38,7 @@ import Transactions from './pages/Transactions.jsx';
 import Roles from './pages/Roles.jsx';
 import Audit from './pages/Audit.jsx';
 import FuelLogsPage from './pages/FuelLogsPage';
+import FuelStatementPage from './pages/FuelStatementPage';
 import TollLogsPage from './pages/TollLogsPage';
 import TicketsPage from './pages/TicketsPage';
 import JobCardsPage from './pages/JobCardsPage';
@@ -80,6 +81,7 @@ export default function App() {
                 <Route path="drivers" element={<RequirePermission module="drivers" action="canRead"><Drivers /></RequirePermission>} />
                 <Route path="transactions" element={<RequirePermission module="transactions" action="canRead"><Transactions /></RequirePermission>} />
                 <Route path="fuel-logs" element={<RequirePermission module="fuel-logs" action="canRead"><FuelLogsPage /></RequirePermission>} />
+                <Route path="fuel-statement" element={<RequirePermission module="fuel-stations" action="canRead"><FuelStatementPage /></RequirePermission>} />
                 <Route path="toll-logs" element={<RequirePermission module="toll-logs" action="canRead"><TollLogsPage /></RequirePermission>} />
                 <Route path="maintenance" element={<RequirePermission module="garage-logs" action="canRead"><MaintenancePage /></RequirePermission>} />
                 <Route path="cities" element={<RequirePermission module="cities" action="canRead"><CitiesPage /></RequirePermission>} />

@@ -1,0 +1,207 @@
+import React, { useCallback, useEffect, useState } from 'react';
+import { getSelect, type SelectOption } from '../api/select.api';
+import { addFuelEntry, addFuelPayment, getFuelStatement, type FuelStatement } from '../api/fuel-statement.api';
+import { useToast } from '../context/ToastContext';
+import { errMessage } from '../api/client';
+import { formatINR } from '../lib/utils.js';
+import { ErrorBanner, LoadingButton } from '../components/states';
+import { AsyncSelect } from '../components/AsyncSelect';
+// eslint-disable-next-line @typescript-eslint/no-explicit-any
+import * as UIns from '../components/ui.jsx';
+const UI = UIns as unknown as Record<string, any>;
+const PageHeader: React.FC<any> = UI.PageHeader;
+const Modal: React.FC<any> = UI.Modal;
+
+const money = (n: number) => formatINR(n, { paise: true });
+const dmy = (iso: string) => iso.split('-').reverse().join('/'); // 2026-10-14 -> 14/10/2026, the way the client's sheet writes it
+const label = { color: 'var(--text-muted)' } as const;
+const th: React.CSSProperties = { textAlign: 'left', padding: '8px 10px', fontSize: 11, textTransform: 'uppercase', letterSpacing: '0.05em', color: 'var(--text-dim)', position: 'sticky', top: 0, background: 'var(--bg-card, #fff)' };
+const td: React.CSSProperties = { padding: '7px 10px', borderTop: '1px solid var(--border, #e5e7eb)' };
+const num: React.CSSProperties = { ...td, textAlign: 'right', fontFamily: 'var(--font-mono)' };
+
+function Total({ name, text, value, litres }: { name: string; text: string; value: number; litres?: boolean }) {
+  return (
+    <div className="flex justify-between gap-6" style={{ padding: '6px 0' }}>
+      <span style={{ fontWeight: 700 }}>{text}</span>
+      <span data-total={name} data-value={value} className="font-mono" style={{ fontWeight: 700 }}>{litres ? `${value.toLocaleString('en-IN')} L` : money(value)}</span>
+    </div>
+  );
+}
+
+export default function FuelStatementPage() {
+  const toast = useToast();
+  const [stations, setStations] = useState<SelectOption[]>([]);
+  const [stationId, setStationId] = useState('');
+  const [from, setFrom] = useState('');
+  const [to, setTo] = useState('');
+  const [data, setData] = useState<FuelStatement | null>(null);
+  const [error, setError] = useState<string | null>(null);
+
+  const [payOpen, setPayOpen] = useState(false);
+  const [pay, setPay] = useState({ paidOn: '', amount: '', mode: '', reference: '' });
+  const [entryOpen, setEntryOpen] = useState(false);
+  const [entry, setEntry] = useState({ date: '', vehicleId: '', vehicleLabel: '', litres: '', rate: '', amount: '' });
+  const [saving, setSaving] = useState(false);
+
+  useEffect(() => { void getSelect('fuel-stations').then(setStations).catch(() => undefined); }, []);
+
+  const load = useCallback(async () => {
+    if (!stationId) { setData(null); return; }
+    try {
+      setError(null);
+      setData(await getFuelStatement(stationId, from || undefined, to || undefined));
+    } catch (e) {
+      setError(errMessage(e));
+    }
+  }, [stationId, from, to]);
+  useEffect(() => { void load(); }, [load]);
+
+  const savePayment = async () => {
+    const amount = Number(pay.amount);
+    if (!pay.paidOn) return toast.error('Pick the payment date');
+    if (!(amount > 0)) return toast.error('Enter the amount paid');
+    setSaving(true);
+    try {
+      await addFuelPayment(stationId, { paidOn: pay.paidOn, amount, mode: pay.mode || null, reference: pay.reference || null });
+      toast.success('Payment saved');
+      setPayOpen(false);
+      setPay({ paidOn: '', amount: '', mode: '', reference: '' });
+      await load();
+    } catch (e) { toast.error(errMessage(e)); } finally { setSaving(false); }
+  };
+
+  const setEntryField = (k: 'litres' | 'rate' | 'amount', v: string) =>
+    setEntry((e) => {
+      const next = { ...e, [k]: v };
+      if (k !== 'amount') { const a = (Number(next.litres) || 0) * (Number(next.rate) || 0); next.amount = a ? String(Math.round(a * 100) / 100) : ''; }
+      return next;
+    });
+
+  const saveEntry = async () => {
+    const litres = Number(entry.litres), rate = Number(entry.rate), amount = Number(entry.amount);
+    if (!entry.date) return toast.error('Pick the date');
+    if (!entry.vehicleId) return toast.error('Choose the vehicle');
+    if (!(litres > 0) || !(rate > 0)) return toast.error('Enter the litres and the rate');
+    setSaving(true);
+    try {
+      await addFuelEntry({ fuelStationId: stationId, vehicleId: entry.vehicleId, date: entry.date, fuelType: 'diesel', fuelQuantityLtr: litres, rate, amount });
+      toast.success('Fuel entry saved');
+      setEntryOpen(false);
+      setEntry({ date: '', vehicleId: '', vehicleLabel: '', litres: '', rate: '', amount: '' });
+      await load();
+    } catch (e) { toast.error(errMessage(e)); } finally { setSaving(false); }
+  };
+
+  return (
+    <div className="flex flex-col gap-5">
+      <PageHeader
+        title="Fuel Vendor Statement"
+        breadcrumbs={['Operations', 'Fuel Vendor Statement']}
+        actions={stationId ? (
+          <div className="flex" style={{ gap: 8 }}>
+            <button className="btn-brand" onClick={() => setEntryOpen(true)}>+ Add entry</button>
+            <button className="btn-brand" onClick={() => setPayOpen(true)}>+ Add payment</button>
+          </div>
+        ) : undefined}
+      />
+
+      <div className="flex gap-3 flex-wrap items-end">
+        <div>
+          <div className="text-xs mb-1" style={label}>Vendor</div>
+          <select className="tv-input" aria-label="Vendor" value={stationId} onChange={(e) => setStationId(e.target.value)} style={{ minWidth: 240 }}>
+            <option value="">Choose a vendor</option>
+            {stations.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+          </select>
+        </div>
+        <div>
+          <div className="text-xs mb-1" style={label}>From</div>
+          <input type="date" className="tv-input" aria-label="From" value={from} onChange={(e) => setFrom(e.target.value)} />
+        </div>
+        <div>
+          <div className="text-xs mb-1" style={label}>To</div>
+          <input type="date" className="tv-input" aria-label="To" value={to} onChange={(e) => setTo(e.target.value)} />
+        </div>
+        {(from || to) && <button className="btn-ghost" onClick={() => { setFrom(''); setTo(''); }}>Clear dates</button>}
+      </div>
+
+      {error && <ErrorBanner message={error} onRetry={load} />}
+      {!stationId && <div className="tv-card" style={{ padding: 24, color: 'var(--text-dim)' }}>Choose a vendor to see what was taken, what was paid and what is still owed.</div>}
+
+      {data && (
+        <>
+          <div className="grid gap-4" style={{ gridTemplateColumns: 'minmax(0, 3fr) minmax(0, 2fr)', alignItems: 'start' }}>
+            <div className="tv-card" style={{ padding: 0, maxHeight: 560, overflow: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead><tr>
+                  <th style={th}>Date</th><th style={th}>Vehicle no</th><th style={{ ...th, textAlign: 'right' }}>Diesel (ltr)</th>
+                  <th style={{ ...th, textAlign: 'right' }}>Rate</th><th style={{ ...th, textAlign: 'right' }}>Amount</th><th style={th}>Trip id</th>
+                </tr></thead>
+                <tbody>
+                  {data.fuel.map((f, i) => (
+                    <tr key={i} data-row="fuel">
+                      <td style={td}>{dmy(f.date)}</td><td style={{ ...td, fontWeight: 600 }}>{f.vehicleNumber || '—'}</td>
+                      <td style={num}>{f.litres}</td><td style={num}>{f.rate}</td><td style={num}>{money(f.amount)}</td>
+                      <td style={td}>{f.tripNumber ?? ''}</td>
+                    </tr>
+                  ))}
+                  {data.fuel.length === 0 && <tr><td colSpan={6} style={{ ...td, color: 'var(--text-dim)' }}>No fuel taken in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+            <div className="tv-card" style={{ padding: 0, maxHeight: 560, overflow: 'auto' }}>
+              <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 13 }}>
+                <thead><tr><th style={th}>Trans date</th><th style={{ ...th, textAlign: 'right' }}>Amount</th><th style={th}>Mode / ref</th></tr></thead>
+                <tbody>
+                  {data.payments.map((p, i) => (
+                    <tr key={i} data-row="payment">
+                      <td style={td}>{dmy(p.paidOn)}</td><td style={num}>{money(p.amount)}</td>
+                      <td style={{ ...td, color: 'var(--text-dim)' }}>{[p.mode, p.reference].filter(Boolean).join(' · ')}</td>
+                    </tr>
+                  ))}
+                  {data.payments.length === 0 && <tr><td colSpan={3} style={{ ...td, color: 'var(--text-dim)' }}>No payments in this period.</td></tr>}
+                </tbody>
+              </table>
+            </div>
+          </div>
+
+          <div className="tv-card" style={{ padding: 16, maxWidth: 520, marginLeft: 'auto' }}>
+            {data.from && <div className="flex justify-between gap-6" style={{ padding: '6px 0', color: 'var(--text-dim)' }}><span>Balance before {dmy(data.from)}</span><span className="font-mono">{money(data.openingBalance)}</span></div>}
+            <Total name="litres" text="TOTAL LTR" value={data.totals.litres} litres />
+            <Total name="amount" text="TOTAL IN AMOUNT" value={data.totals.amount} />
+            <Total name="paid" text="TOTAL PAYMENT" value={data.totals.paid} />
+            <div style={{ borderTop: '2px solid var(--border, #e5e7eb)', marginTop: 4 }}><Total name="balance" text="TOTAL BALANCE" value={data.balance} /></div>
+            {data.balance < 0 && <div style={{ fontSize: 12, color: 'var(--text-dim)' }}>A negative balance means more was paid than was taken.</div>}
+          </div>
+        </>
+      )}
+
+      <Modal open={payOpen} onOpenChange={setPayOpen} title="Add payment"
+        footer={<LoadingButton className="btn-brand" loading={saving} onClick={savePayment}>Save payment</LoadingButton>}>
+        <div className="flex flex-col gap-3">
+          <div><label className="block text-xs mb-1" style={label}>Payment date</label><input type="date" aria-label="Payment date" className="tv-input w-full" value={pay.paidOn} onChange={(e) => setPay({ ...pay, paidOn: e.target.value })} /></div>
+          <div><label className="block text-xs mb-1" style={label}>Amount (₹)</label><input type="number" aria-label="Payment amount" className="tv-input w-full" min="0" step="0.01" value={pay.amount} onChange={(e) => setPay({ ...pay, amount: e.target.value })} /></div>
+          <div className="grid grid-cols-2 gap-3">
+            <div><label className="block text-xs mb-1" style={label}>Mode (optional)</label><input className="tv-input w-full" placeholder="Bank / cash" value={pay.mode} onChange={(e) => setPay({ ...pay, mode: e.target.value })} /></div>
+            <div><label className="block text-xs mb-1" style={label}>Reference (optional)</label><input className="tv-input w-full" placeholder="UTR / cheque no" value={pay.reference} onChange={(e) => setPay({ ...pay, reference: e.target.value })} /></div>
+          </div>
+        </div>
+      </Modal>
+
+      <Modal open={entryOpen} onOpenChange={setEntryOpen} title="Add fuel entry"
+        footer={<LoadingButton className="btn-brand" loading={saving} onClick={saveEntry}>Save entry</LoadingButton>}>
+        <div className="flex flex-col gap-3">
+          <div><label className="block text-xs mb-1" style={label}>Date</label><input type="date" aria-label="Entry date" className="tv-input w-full" value={entry.date} onChange={(e) => setEntry({ ...entry, date: e.target.value })} /></div>
+          <div>
+            <label className="block text-xs mb-1" style={label}>Vehicle</label>
+            <AsyncSelect entity="vehicles" value={entry.vehicleId} valueLabel={entry.vehicleLabel} onChange={(v, o) => setEntry({ ...entry, vehicleId: v, vehicleLabel: o?.label ?? '' })} placeholder="Choose vehicle" emptyLabel="No vehicles found" />
+          </div>
+          <div className="grid grid-cols-3 gap-3">
+            <div><label className="block text-xs mb-1" style={label}>Diesel (ltr)</label><input type="number" aria-label="Entry litres" className="tv-input w-full" min="0" step="0.01" value={entry.litres} onChange={(e) => setEntryField('litres', e.target.value)} /></div>
+            <div><label className="block text-xs mb-1" style={label}>Rate (₹)</label><input type="number" aria-label="Entry rate" className="tv-input w-full" min="0" step="0.01" value={entry.rate} onChange={(e) => setEntryField('rate', e.target.value)} /></div>
+            <div><label className="block text-xs mb-1" style={label}>Amount (₹)</label><input type="number" aria-label="Entry amount" className="tv-input w-full" min="0" step="0.01" value={entry.amount} onChange={(e) => setEntryField('amount', e.target.value)} /></div>
+          </div>
+        </div>
+      </Modal>
+    </div>
+  );
+}
