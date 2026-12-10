@@ -30,7 +30,7 @@ const STATUS_META: Record<TripBillStatus, { label: string; color: string }> = {
 
 interface EditForm {
   invoiceNumber: string; penaltyAmount: string; penaltyRemark: string; transferDate: string;
-  rentPaidAmount: string; tdsApplicable: boolean;
+  rentPaidAmount: string; gstTransferDate: string; gstPaidAmount: string; tdsApplicable: boolean;
 }
 
 /** Payment Tally: the bill raised to a company when each trip completes, what it owes and what it has paid. */
@@ -73,6 +73,7 @@ export default function PaymentTallyPage() {
     setForm({
       invoiceNumber: b.invoiceNumber, penaltyAmount: String(b.penaltyAmount), penaltyRemark: b.penaltyRemark ?? '',
       transferDate: isoDay(b.transferDate), rentPaidAmount: String(b.rentPaidAmount),
+      gstTransferDate: isoDay(b.gstTransferDate), gstPaidAmount: String(b.gstReceived),
       tdsApplicable: b.tdsApplicable,
     });
   };
@@ -88,6 +89,8 @@ export default function PaymentTallyPage() {
         penaltyRemark: form.penaltyRemark.trim() || null,
         transferDate: form.transferDate || null,
         rentPaidAmount: Number(form.rentPaidAmount) || 0,
+        gstTransferDate: form.gstTransferDate || null,
+        gstPaidAmount: Number(form.gstPaidAmount) || 0,
         tdsApplicable: form.tdsApplicable,
       });
       toast.success(`Bill ${form.invoiceNumber.trim()} updated`);
@@ -146,12 +149,15 @@ export default function PaymentTallyPage() {
     { key: 'freight', header: 'Freight', render: (r: TripBill) => mono(inr(r.freight)) },
     { key: 'advance', header: 'Advance', render: (r: TripBill) => mono(inr(r.advance)) },
     { key: 'balance', header: 'Balance', render: (r: TripBill) => mono(inr(r.balance)) },
-    { key: 'gstAmount', header: 'GST', render: (r: TripBill) => (r.gstApplicable ? <span title={`${r.gstRate}% of the freight`}>{mono(`+ ${inr(r.gstAmount)}`)}<span style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.gstRate}%</span></span> : '—') },
     { key: 'tdsAmount', header: 'TDS 1%', render: (r: TripBill) => mono(r.tdsApplicable ? `− ${inr(r.tdsAmount)}` : '—') },
     { key: 'penalty', header: 'Penalty', render: (r: TripBill) => (r.penaltyAmount ? <span title={r.penaltyRemark ?? ''}>{mono(`− ${inr(r.penaltyAmount)}`)}{r.penaltyRemark ? <span style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.penaltyRemark.length > 24 ? `${r.penaltyRemark.slice(0, 24)}…` : r.penaltyRemark}</span> : null}</span> : '—') },
     { key: 'totalToPay', header: 'Total to pay', render: (r: TripBill) => <span className="font-mono" style={{ fontWeight: 600 }}>{inr(r.totalToPay)}</span> },
     { key: 'transferDate', header: 'Transfer Date', render: (r: TripBill) => day(r.transferDate) },
     { key: 'rentPaidAmount', header: 'Rent Payment', render: (r: TripBill) => mono(inr(r.rentPaidAmount)) },
+    { key: 'gstAmount', header: 'GST (separate)', render: (r: TripBill) => (r.gstApplicable ? <span title={`${r.gstRate}% of the freight, received separately`}>{mono(inr(r.gstAmount))}<span style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.gstRate}%</span></span> : '—') },
+    { key: 'gstTransferDate', header: 'GST Date', render: (r: TripBill) => (r.gstApplicable ? day(r.gstTransferDate) : '—') },
+    { key: 'gstReceived', header: 'GST Received', render: (r: TripBill) => (r.gstApplicable ? mono(inr(r.gstReceived)) : '—') },
+    { key: 'gstRemaining', header: 'GST Remaining', render: (r: TripBill) => (r.gstApplicable ? <span className="font-mono" style={{ color: r.gstRemaining ? 'var(--danger)' : 'var(--success)' }}>{inr(r.gstRemaining)}</span> : '—') },
     { key: 'amountRemaining', header: 'Remaining', render: (r: TripBill) => <span className="font-mono" style={{ color: r.amountRemaining ? 'var(--danger)' : 'var(--success)' }}>{inr(r.amountRemaining)}</span> },
     { key: 'status', header: 'Status', filter: <ColumnFilter label="Payment" type="select" options={STATUS_OPTS} value={filters.status ?? ''} onChange={(v: string) => patch({ status: v })} />, render: (r: TripBill) => <Pill color={STATUS_META[r.status].color}>{STATUS_META[r.status].label}</Pill> },
     {
@@ -164,8 +170,8 @@ export default function PaymentTallyPage() {
   // live preview of the tally while editing
   const preview = edit && form ? (() => {
     const tds = form.tdsApplicable ? Math.round(edit.freight * 0.01) : 0;
-    const total = Math.max(0, edit.balance + edit.gstAmount - tds - (Number(form.penaltyAmount) || 0));
-    return { tds, total, remaining: Math.max(0, total - (Number(form.rentPaidAmount) || 0)) };
+    const total = Math.max(0, edit.balance - tds - (Number(form.penaltyAmount) || 0));
+    return { tds, total, remaining: Math.max(0, total - (Number(form.rentPaidAmount) || 0)), gstRemaining: Math.max(0, edit.gstAmount - (Number(form.gstPaidAmount) || 0)) };
   })() : null;
 
   return (
@@ -174,10 +180,11 @@ export default function PaymentTallyPage() {
 
       {error && <ErrorBanner message={error} onRetry={load} />}
 
-      <div className="grid grid-cols-4 gap-4">
+      <div className="grid grid-cols-5 gap-4">
         <StatCard title="Total billed" accent="var(--teal)"><span className="font-display" style={{ fontSize: 22, fontWeight: 700 }}>{inr(summary?.totalBilled ?? 0)}</span></StatCard>
         <StatCard title="Received" accent="var(--success)"><span className="font-display" style={{ fontSize: 22, fontWeight: 700, color: 'var(--success)' }}>{inr(summary?.totalReceived ?? 0)}</span></StatCard>
         <StatCard title="Remaining to receive" accent="var(--danger)"><span className="font-display" style={{ fontSize: 22, fontWeight: 700, color: (summary?.totalRemaining ?? 0) > 0 ? 'var(--danger)' : 'var(--text-primary)' }}>{inr(summary?.totalRemaining ?? 0)}</span></StatCard>
+        <StatCard title="GST to receive (separate)" accent="var(--warning)"><span className="font-display" style={{ fontSize: 22, fontWeight: 700 }}>{inr(summary?.gstRemaining ?? 0)}</span><span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 8 }}>of {inr(summary?.gstBilled ?? 0)}</span></StatCard>
         <StatCard title="Bills" accent="var(--text-primary)">
           <span className="font-display" style={{ fontSize: 22, fontWeight: 700 }}>{summary?.bills ?? 0}</span>
           <span style={{ fontSize: 12, color: 'var(--text-muted)', marginLeft: 8 }}>{summary?.pending ?? 0} pending · {summary?.partial ?? 0} part · {summary?.paid ?? 0} paid</span>
@@ -205,7 +212,7 @@ export default function PaymentTallyPage() {
       </div>
 
       <div style={{ overflowX: 'auto' }}>
-        <div style={{ minWidth: 2350 }}>
+        <div style={{ minWidth: 2750 }}>
         <DataTable columns={columns} data={rows} loading={loading} emptyLabel="No bills yet. A bill is raised automatically when a trip is completed." pageSize={12} />
         </div>
       </div>
@@ -225,19 +232,30 @@ export default function PaymentTallyPage() {
               <span>Freight</span><span className="font-mono">{inr(edit.freight)}</span>
               <span>Advance</span><span className="font-mono">− {inr(edit.advance)}</span>
               <span>Balance</span><span className="font-mono">{inr(edit.balance)}</span>
-              {edit.gstApplicable && <><span>GST {edit.gstRate}% on freight</span><span className="font-mono">+ {inr(edit.gstAmount)}</span></>}
               <span>TDS 1% on freight</span><span className="font-mono">− {inr(preview.tds)}</span>
               <span>Penalty</span><span className="font-mono">− {inr(Number(form.penaltyAmount) || 0)}</span>
               <span style={{ fontWeight: 600 }}>Total to pay</span><span className="font-mono" style={{ fontWeight: 600 }}>{inr(preview.total)}</span>
               <span>Received</span><span className="font-mono">− {inr(Number(form.rentPaidAmount) || 0)}</span>
-              <span style={{ fontWeight: 600, color: preview.remaining ? 'var(--danger)' : 'var(--success)' }}>Remaining</span>
+              <span style={{ fontWeight: 600, color: preview.remaining ? 'var(--danger)' : 'var(--success)' }}>Freight remaining</span>
               <span className="font-mono" style={{ fontWeight: 600, color: preview.remaining ? 'var(--danger)' : 'var(--success)' }}>{inr(preview.remaining)}</span>
+              {edit.gstApplicable && <>
+                <span style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 4 }}>GST {edit.gstRate}% on freight <span style={{ color: 'var(--text-dim)' }}>(separate payment)</span></span><span className="font-mono" style={{ borderTop: '1px solid var(--border)', paddingTop: 6, marginTop: 4 }}>{inr(edit.gstAmount)}</span>
+                <span>GST received</span><span className="font-mono">− {inr(Number(form.gstPaidAmount) || 0)}</span>
+                <span style={{ fontWeight: 600, color: preview.gstRemaining ? 'var(--danger)' : 'var(--success)' }}>GST remaining</span>
+                <span className="font-mono" style={{ fontWeight: 600, color: preview.gstRemaining ? 'var(--danger)' : 'var(--success)' }}>{inr(preview.gstRemaining)}</span>
+              </>}
             </div>
             <Field label="Invoice number"><input className="tv-input w-full font-mono" value={form.invoiceNumber} onChange={(e) => set('invoiceNumber', e.target.value)} /></Field>
             <div className="flex gap-3">
               <Field label="Transfer date"><input className="tv-input w-full" type="date" value={form.transferDate} onChange={(e) => set('transferDate', e.target.value)} /></Field>
               <Field label="Rent payment received (₹)"><input className="tv-input w-full" type="number" min="0" value={form.rentPaidAmount} onChange={(e) => set('rentPaidAmount', e.target.value)} /></Field>
             </div>
+            {edit.gstApplicable && (
+              <div className="flex gap-3">
+                <Field label="GST transfer date"><input className="tv-input w-full" type="date" value={form.gstTransferDate} onChange={(e) => set('gstTransferDate', e.target.value)} /></Field>
+                <Field label="GST received (₹)"><input className="tv-input w-full" type="number" min="0" value={form.gstPaidAmount} onChange={(e) => set('gstPaidAmount', e.target.value)} /></Field>
+              </div>
+            )}
                         <div className="flex gap-3">
               <Field label="Penalty (₹)"><input className="tv-input w-full" type="number" min="0" value={form.penaltyAmount} onChange={(e) => set('penaltyAmount', e.target.value)} /></Field>
               <Field label="Penalty remark"><input className="tv-input w-full" value={form.penaltyRemark} onChange={(e) => set('penaltyRemark', e.target.value)} placeholder="e.g. late delivery" /></Field>
