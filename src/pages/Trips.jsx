@@ -20,7 +20,6 @@ import { AsyncSelect } from '../components/AsyncSelect.tsx';
 import { cx, formatINR, dateTime, shortDate, routeText } from '../lib/utils.js';
 import { useTripsPage } from '../hooks/useTripsPage.ts';
 import { getTripDetailPage } from '../api/pages.api.ts';
-import { getSelect, clearSelectCache } from '../api/select.api.ts';
 import { createTrip as apiCreateTrip, updateTrip as apiUpdateTrip, updateTripStatus as apiUpdateTripStatus, deleteTrip as apiDeleteTrip, decideTripApproval } from '../api/trips.api.ts';
 import { errMessage } from '../api/client.ts';
 
@@ -202,9 +201,11 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
   const [form, setForm] = useState({ tripNumber: '', startPoint: '', endPoint: '', estStart: '', freight: '', advance: '', distance: '', tatHours: '', provider: '', dispatch: '', closing: '' });
   const [points, setPoints] = useState([]);
   const [saving, setSaving] = useState(false);
+  const [providerLabel, setProviderLabel] = useState('');
   const toLocal = (v) => (v ? toDatetimeLocalValue(new Date(v)) : '');
   useEffect(() => {
     if (!trip) return;
+    setProviderLabel(allLoadProviders.find((o) => o.value === (trip.loadProviderId ?? trip.loadProvider?.id))?.label ?? trip.vendorName ?? '');
     setForm({
       tripNumber: trip.tripNumber ?? '',
       startPoint: trip.startPoint ?? '',
@@ -225,7 +226,6 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
   const setPoint = (i, k, v) => setPoints((ps) => ps.map((p, j) => (j === i ? { ...p, [k]: v } : p)));
   const inputStyle = { background: 'var(--navy-base)', border: '1px solid var(--border)', color: 'var(--text-primary)', padding: '7px 10px', borderRadius: 4, width: '100%', fontSize: 13, outline: 'none' };
   const labelStyle = { fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, display: 'block' };
-  const PROVIDER_OPTIONS = allLoadProviders.map((o) => ({ value: o.value, label: o.label }));
   const started = trip.currentStatus !== 'created';
   const iso = (v) => (v ? new Date(v).toISOString() : null);
 
@@ -332,7 +332,7 @@ function EditTripModal({ trip, onClose, onSaved, allLoadProviders = [] }) {
         </div>
         <div>
           <label style={labelStyle}>Vendor (load provider)</label>
-          <TVSelect value={form.provider} onValueChange={(v) => set('provider', v)} options={PROVIDER_OPTIONS} placeholder="Select the vendor" className="w-full" />
+          <AsyncSelect entity="load-providers" value={form.provider} valueLabel={providerLabel} onChange={(v, o) => { set('provider', v); setProviderLabel(o?.label ?? ''); }} placeholder="Select the vendor" emptyLabel="No vendors found" />
         </div>
         <div style={{ display: 'flex', gap: 12 }}>
           <div style={{ flex: 1 }}>
@@ -406,7 +406,7 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
   const [form, setForm] = useState({
     tripNumber: '',
     start: '', end: '', estStart: '', estEnd: '', distance: '', duration: '',
-    driverId: '', vehicleId: '', vehicleLabel: '', loadProviderId: '', freight: '', advance: '',
+    driverId: '', driverLabel: '', vehicleId: '', vehicleLabel: '', loadProviderId: '', loadProviderLabel: '', loadProviderCode: '', freight: '', advance: '',
     vendorCode: '', vendorName: '',
   });
 
@@ -414,18 +414,16 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
 
   // A vehicle and its driver go together: choosing one fills in the other (and either can still be changed).
   // driverAuto / vehicleAuto remember that a field was filled in for you, so a later choice can replace it.
-  const driverOptions = (freeDrivers) => freeDrivers ?? allDrivers ?? [];
-  const pickDriver = (id) => setForm((f) => {
-    const d = driverOptions(freeDrivers).find((x) => x.value === id);
+  const pickDriver = (id, d) => setForm((f) => {
     const fillVehicle = id && !f.vehicleId && d?.meta?.vehicleId;
-    return { ...f, driverId: id, driverAuto: false, ...(fillVehicle ? { vehicleId: d.meta.vehicleId, vehicleLabel: d.meta.vehicleNumber ?? '', vehicleAuto: true } : {}) };
+    return { ...f, driverId: id, driverLabel: d?.label ?? '', driverAuto: false, ...(fillVehicle ? { vehicleId: d.meta.vehicleId, vehicleLabel: d.meta.vehicleNumber ?? '', vehicleAuto: true } : {}) };
   });
   const pickVehicle = (v, opt) => setForm((f) => {
     const did = opt?.meta?.driverId;
     // only a driver who is free to take a trip can be filled in (the driver list hides drivers who are away in transit)
-    const free = did && driverOptions(freeDrivers).some((x) => x.value === did);
+    const free = did && ['available', 'assigned'].includes(opt?.meta?.driverStatus);
     const fillDriver = v && free && (!f.driverId || f.driverAuto);
-    return { ...f, vehicleId: v, vehicleLabel: opt?.label ?? '', vehicleAuto: false, ...(fillDriver ? { driverId: did, driverAuto: true } : {}) };
+    return { ...f, vehicleId: v, vehicleLabel: opt?.label ?? '', vehicleAuto: false, ...(fillDriver ? { driverId: did, driverLabel: opt.meta.driverName ?? '', driverAuto: true } : {}) };
   });
 
   // Format a Date into the local "YYYY-MM-DDTHH:mm" string a datetime-local input expects.
@@ -451,20 +449,12 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
   const removeLocation = (i) => setLocations((l) => l.filter((_, idx) => idx !== i));
   const updateLocation = (i, v) => setLocations((l) => l.map((x, idx) => idx === i ? v : x));
 
-  const selectedDriver = (allDrivers ?? []).find((d) => d.value === form.driverId) || null;
+  const selectedDriver = form.driverId ? { label: form.driverLabel } : null;
   // Label comes from the picked option — the vehicle may not be in the preloaded list.
   const selectedVehicle = form.vehicleId ? { label: form.vehicleLabel } : null;
-  const selectedProvider = (allLoadProviders ?? []).find((p) => p.value === form.loadProviderId) || null;
+  const selectedProvider = form.loadProviderId ? { label: form.loadProviderLabel } : null;
   // Options are labelled "Name · CODE"; show the code on its own.
-  const providerCode = selectedProvider ? (selectedProvider.label.split(' · ')[1] ?? '') : '';
-  // Only drivers who are not already on a trip in transit can be picked.
-  const [freeDrivers, setFreeDrivers] = useState(null);
-  useEffect(() => {
-    if (!open) return;
-    clearSelectCache('drivers');
-    getSelect('drivers', { status: 'available,assigned' }).then(setFreeDrivers).catch(() => setFreeDrivers(null));
-  }, [open]);
-
+  const providerCode = form.loadProviderCode;
   // Required: start, end, est. start, duration, distance (step 1); vehicle, vendor, freight (step 2).
   // Optional: trip ID, driver, advance, touching locations (unless switched on).
   const [tried, setTried] = useState({ 1: false, 2: false });
@@ -514,7 +504,7 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
 
   function resetForm() {
     setStep(1);
-    setForm({ tripNumber: '', start: '', end: '', estStart: '', estEnd: '', distance: '', duration: '', driverId: '', vehicleId: '', loadProviderId: '', freight: '', advance: '', vendorCode: '', vendorName: '' });
+    setForm({ tripNumber: '', start: '', end: '', estStart: '', estEnd: '', distance: '', duration: '', driverId: '', driverLabel: '', vehicleId: '', vehicleLabel: '', loadProviderId: '', loadProviderLabel: '', loadProviderCode: '', freight: '', advance: '', vendorCode: '', vendorName: '' });
     setTouchingLocations(false);
     setLocations(['']);
     setTried({ 1: false, 2: false });
@@ -578,15 +568,6 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
   );
 
   const stepLabel = ['Route & Schedule', 'Assignment', 'Review'][step - 1];
-
-  const DRIVER_OPTIONS_MODAL = [
-    { value: '', label: 'Select Driver' },
-    ...(freeDrivers ?? allDrivers ?? []),
-  ];
-  const PROVIDER_OPTIONS_MODAL = [
-    { value: '', label: 'Select Provider' },
-    ...(allLoadProviders ?? []),
-  ];
 
   return (
     <Modal
@@ -719,11 +700,16 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
         <div style={{ display: 'flex', flexDirection: 'column', gap: 14 }}>
           <div>
             <label style={labelStyle}>Driver <span style={{ color: 'var(--text-dim)' }}>(optional — can be assigned later)</span></label>
-            <TVSelect
+            <AsyncSelect
+              entity="drivers"
               value={form.driverId}
-              onValueChange={pickDriver}
+              valueLabel={form.driverLabel}
+              status="available,assigned"
+              clearable
+              clearLabel="No driver"
+              onChange={pickDriver}
               placeholder="Select Driver"
-              options={DRIVER_OPTIONS_MODAL}
+              emptyLabel="No free drivers (drivers on a trip in transit are hidden)"
             />
             {form.driverAuto && form.driverId && (
               <div style={{ marginTop: 6, fontSize: 12, color: 'var(--text-muted)' }}>Filled in from the vehicle. Change it if someone else is driving.</div>
@@ -749,11 +735,13 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
 
           <div>
             <label style={labelStyle}>Vendor (load provider) <span style={{ color: 'var(--danger)' }}>*</span></label>
-            <TVSelect
+            <AsyncSelect
+              entity="load-providers"
               value={form.loadProviderId}
-              onValueChange={(v) => setF('loadProviderId', v)}
+              valueLabel={form.loadProviderLabel}
+              onChange={(v, o) => setForm((f) => ({ ...f, loadProviderId: v, loadProviderLabel: o?.label ?? '', loadProviderCode: String(o?.meta?.vendorCode ?? '') }))}
               placeholder="Select vendor"
-              options={PROVIDER_OPTIONS_MODAL}
+              emptyLabel="No vendors found"
             />
             <Err k="loadProviderId" />
             {form.loadProviderId && selectedProvider && (
