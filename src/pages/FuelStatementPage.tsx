@@ -82,7 +82,7 @@ export default function FuelStatementPage() {
   const [payOpen, setPayOpen] = useState(false);
   const [pay, setPay] = useState({ paidOn: '', amount: '', mode: '', reference: '' });
   const [entryOpen, setEntryOpen] = useState(false);
-  const [entry, setEntry] = useState({ date: '', vehicleId: '', vehicleLabel: '', litres: '', rate: '', amount: '' });
+  const [entry, setEntry] = useState({ date: '', vehicleId: '', vehicleLabel: '', tripId: '', tripLabel: '', litres: '', rate: '', amount: '' });
   const [saving, setSaving] = useState(false);
   const [upOpen, setUpOpen] = useState(false);
   const [book, setBook] = useState<Workbook[]>([]);
@@ -169,10 +169,10 @@ export default function FuelStatementPage() {
     if (!(litres > 0) || !(rate > 0)) return toast.error('Enter the litres and the rate');
     setSaving(true);
     try {
-      await addFuelEntry({ fuelStationId: stationId, vehicleId: entry.vehicleId, date: entry.date, fuelType: 'diesel', fuelQuantityLtr: litres, rate, amount });
+      await addFuelEntry({ fuelStationId: stationId, vehicleId: entry.vehicleId, ...(entry.tripId ? { tripId: entry.tripId } : {}), date: entry.date, fuelType: 'diesel', fuelQuantityLtr: litres, rate, amount });
       toast.success('Fuel entry saved');
       setEntryOpen(false);
-      setEntry({ date: '', vehicleId: '', vehicleLabel: '', litres: '', rate: '', amount: '' });
+      setEntry({ date: '', vehicleId: '', vehicleLabel: '', tripId: '', tripLabel: '', litres: '', rate: '', amount: '' });
       await load();
     } catch (e) { toast.error(errMessage(e)); } finally { setSaving(false); }
   };
@@ -307,6 +307,10 @@ export default function FuelStatementPage() {
           <div>
             <label className="block text-xs mb-1" style={label}>Vehicle</label>
             <AsyncSelect entity="vehicles" value={entry.vehicleId} valueLabel={entry.vehicleLabel} onChange={(v, o) => setEntry({ ...entry, vehicleId: v, vehicleLabel: o?.label ?? '' })} placeholder="Choose vehicle" emptyLabel="No vehicles found" />
+          </div>
+          <div>
+            <label className="block text-xs mb-1" style={label}>Link to trip (optional)</label>
+            <AsyncSelect entity="trips" value={entry.tripId} valueLabel={entry.tripLabel} clearable clearLabel="Not linked to a trip" onChange={(v, o) => setEntry({ ...entry, tripId: v, tripLabel: o?.label ?? '' })} placeholder="Search trip number" emptyLabel="No trips found" />
           </div>
           <div className="grid grid-cols-3 gap-3">
             <div><label className="block text-xs mb-1" style={label}>Diesel (ltr)</label><input type="number" aria-label="Entry litres" className="tv-input w-full" min="0" step="0.01" value={entry.litres} onChange={(e) => setEntryField('litres', e.target.value)} /></div>
