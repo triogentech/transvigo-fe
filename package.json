@@ -32,6 +32,7 @@
     "react-dom": "^18.3.1",
     "react-hook-form": "^7.77.0",
     "react-router-dom": "^6.27.0",
+    "read-excel-file": "^9.3.25",
     "recharts": "^2.13.0",
     "zod": "^4.4.3"
   },

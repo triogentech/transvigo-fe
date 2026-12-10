@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { getSelect, type SelectOption } from '../api/select.api';
-import { addFuelEntry, addFuelPayment, getFuelStatement, type FuelStatement } from '../api/fuel-statement.api';
+import { addFuelEntry, addFuelPayment, getFuelStatement, importFuelRows, type FuelStatement, type ImportReport } from '../api/fuel-statement.api';
+import { readFuelSheet, type FuelSheet } from '../lib/fuel-excel';
 import { useToast } from '../context/ToastContext';
 import { errMessage } from '../api/client';
 import { formatINR } from '../lib/utils.js';
@@ -42,6 +43,10 @@ export default function FuelStatementPage() {
   const [entryOpen, setEntryOpen] = useState(false);
   const [entry, setEntry] = useState({ date: '', vehicleId: '', vehicleLabel: '', litres: '', rate: '', amount: '' });
   const [saving, setSaving] = useState(false);
+  const [upOpen, setUpOpen] = useState(false);
+  const [sheet, setSheet] = useState<FuelSheet | null>(null);
+  const [report, setReport] = useState<ImportReport | null>(null);
+  const [upError, setUpError] = useState<string | null>(null);
 
   useEffect(() => { void getSelect('fuel-stations').then(setStations).catch(() => undefined); }, []);
 
@@ -55,6 +60,32 @@ export default function FuelStatementPage() {
     }
   }, [stationId, from, to]);
   useEffect(() => { void load(); }, [load]);
+
+  // Read the chosen file in the browser, then ask the server what importing it would do (nothing is saved yet).
+  const chooseFile = async (file: File | undefined) => {
+    if (!file) return;
+    setUpError(null); setSheet(null); setReport(null);
+    try {
+      const parsed = await readFuelSheet(file);
+      setSheet(parsed);
+      setReport(parsed.fuel.length ? await importFuelRows(stationId, true, parsed.fuel) : null);
+    } catch (e) { setUpError(errMessage(e)); }
+  };
+
+  const runImport = async () => {
+    if (!sheet) return;
+    setSaving(true);
+    try {
+      if (sheet.fuel.length) await importFuelRows(stationId, false, sheet.fuel);
+      let failed = 0;
+      for (const p of sheet.payments) {
+        try { await addFuelPayment(stationId, { paidOn: p.paidOn, amount: p.amount }); } catch { failed += 1; }
+      }
+      toast[failed ? 'error' : 'success'](failed ? `Imported, but ${failed} payment(s) could not be saved` : 'Sheet imported');
+      setUpOpen(false); setSheet(null); setReport(null);
+      await load();
+    } catch (e) { toast.error(errMessage(e)); } finally { setSaving(false); }
+  };
 
   const savePayment = async () => {
     const amount = Number(pay.amount);
@@ -99,6 +130,7 @@ export default function FuelStatementPage() {
         breadcrumbs={['Operations', 'Fuel Vendor Statement']}
         actions={stationId ? (
           <div className="flex" style={{ gap: 8 }}>
+            <button className="btn-brand" onClick={() => { setSheet(null); setReport(null); setUpError(null); setUpOpen(true); }}>Upload sheet</button>
             <button className="btn-brand" onClick={() => setEntryOpen(true)}>+ Add entry</button>
             <button className="btn-brand" onClick={() => setPayOpen(true)}>+ Add payment</button>
           </div>
@@ -174,6 +206,24 @@ export default function FuelStatementPage() {
           </div>
         </>
       )}
+
+      <Modal open={upOpen} onOpenChange={setUpOpen} title="Upload the vendor's sheet" width={640}
+        footer={<LoadingButton className="btn-brand" loading={saving} onClick={runImport}>{sheet && (report?.willAdd || sheet.payments.length) ? 'Import' : 'Nothing to import'}</LoadingButton>}>
+        <div className="flex flex-col gap-3">
+          <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>Choose the Excel file (.xlsx) with DATE, VEHICLE NO, DIESEL QUANTITY, RATE, AMOUNT and, beside it, TRANS DATE and AMOUNT for payments. You will see what it would add before anything is saved.</div>
+          <input type="file" aria-label="Sheet file" accept=".xlsx" onChange={(e) => void chooseFile(e.target.files?.[0])} />
+          {upError && <ErrorBanner message={upError} />}
+          {sheet && (
+            <div data-report style={{ fontSize: 13 }}>
+              <div><b data-report-add>{report?.willAdd ?? 0}</b> fuel entries will be added{report && report.alreadyThere > 0 ? `, of which ${report.alreadyThere} look the same as ones already saved` : ''}.</div>
+              <div><b data-report-pay>{sheet.payments.length}</b> payments will be added, {money(sheet.payments.reduce((t, p) => t + p.amount, 0))} in all.</div>
+              {report && report.mismatches.length > 0 && <div style={{ marginTop: 8 }}><b>Amount is not litres × rate</b> (added as typed):{report.mismatches.map((m) => <div key={m.rowNo} data-mismatch>Row {m.rowNo}: sheet says {money(m.typed)}, litres × rate is {money(m.expected)}</div>)}</div>}
+              {report && report.skipped.length > 0 && <div style={{ marginTop: 8 }}><b>Not added:</b>{report.skipped.slice(0, 50).map((k) => <div key={k.rowNo} data-skipped>Row {k.rowNo}: {k.reason}</div>)}{report.skipped.length > 50 && <div>…and {report.skipped.length - 50} more</div>}</div>}
+              {report && report.unknownVehicles.length > 0 && <div data-unknown style={{ marginTop: 8 }}>Add these vehicles first, then upload again: {report.unknownVehicles.join(', ')}</div>}
+            </div>
+          )}
+        </div>
+      </Modal>
 
       <Modal open={payOpen} onOpenChange={setPayOpen} title="Add payment"
         footer={<LoadingButton className="btn-brand" loading={saving} onClick={savePayment}>Save payment</LoadingButton>}>
