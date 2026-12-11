@@ -39,7 +39,6 @@ const NAV = [
   { group: 'FLEET', items: [
     { label: 'Vehicles',    icon: Truck,   to: '/vehicles',    permission: 'vehicles' },
     { label: 'Drivers',     icon: Users,   to: '/drivers',     permission: 'drivers' },
-    { label: 'Fuel Logs',   icon: Fuel,    to: '/fuel-logs',   permission: 'fuel-logs' },
     { label: 'Fuel Statement', icon: Landmark, to: '/fuel-statement', permission: 'fuel-stations' },
     { label: 'Maintenance', icon: Wrench,  to: '/maintenance', permission: 'garage-logs' },
   ]},
