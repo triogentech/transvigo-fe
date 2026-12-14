@@ -56,7 +56,7 @@ export interface TripsPage {
   trips: TripListItem[];
   meta: PageMeta;
   filters: { drivers: SelectOption[]; vehicles: SelectOption[]; loadProviders: SelectOption[] };
-  statusCounts: { all: number; created: number; inTransit: number; completed: number };
+  statusCounts: { all: number; created: number; inTransit: number; completed: number; pendingApproval?: number; late?: number };
 }
 export interface TripsPageParams {
   page?: number; pageSize?: number; status?: TripStatus;

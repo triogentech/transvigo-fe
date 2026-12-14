@@ -3,6 +3,7 @@ import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { errMessage } from '../api/client';
 import { getVendorPerformancePage, type VendorPerformancePage as Report, type VendorPerformanceRow } from '../api/pages.api';
 import { ErrorBanner } from '../components/states';
+import { SearchInput } from '../components/SearchInput';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import * as UIns from '../components/ui.jsx';
@@ -10,6 +11,27 @@ const UI = UIns as unknown as Record<string, any>;
 const PageHeader: React.FC<any> = UI.PageHeader;
 const DataTable: React.FC<any> = UI.DataTable;
 const StatCard: React.FC<any> = UI.StatCard;
+
+/** Narrow the vendor rows; the totals above still cover every vendor. */
+const SHOW = [
+  { value: 'all', label: 'All vendors' },
+  { value: 'delayed', label: 'With delayed trips' },
+  { value: 'clean', label: 'No delayed trips' },
+  { value: 'below80', label: 'Below 80% on time' },
+  { value: 'penalty', label: 'With penalty' },
+  { value: 'novendor', label: 'Trips with no vendor' },
+] as const;
+type Show = (typeof SHOW)[number]['value'];
+function passes(r: VendorPerformanceRow, show: Show): boolean {
+  switch (show) {
+    case 'delayed': return r.delayed > 0;
+    case 'clean': return r.closed > 0 && r.delayed === 0;
+    case 'below80': return r.onTimePct !== null && r.onTimePct < 80;
+    case 'penalty': return r.penaltyAmount > 0;
+    case 'novendor': return r.vendorId === null;
+    default: return true;
+  }
+}
 
 const inr = (v: number): string => `₹${Number(v).toLocaleString('en-IN')}`;
 const hm = (min: number): string => (min > 0 ? `${Math.floor(min / 60)}h ${String(min % 60).padStart(2, '0')}m` : '—');
@@ -55,6 +77,8 @@ export default function VendorPerformancePage() {
   const [report, setReport] = useState<Report | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
+  const [q, setQ] = useState('');
+  const [show, setShow] = useState<Show>('all');
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -74,6 +98,9 @@ export default function VendorPerformancePage() {
 
   const t = report?.totals;
   const noVendor = report?.rows.find((r) => r.vendorId === null);
+  const needle = q.trim().toLowerCase();
+  const rows = (report?.rows ?? []).filter((r) => passes(r, show) && (!needle || r.vendorName.toLowerCase().includes(needle) || (r.vendorCode ?? '').toLowerCase().includes(needle)));
+  const narrowed = Boolean(needle) || show !== 'all';
   const mono = (v: React.ReactNode) => <span className="font-mono">{v}</span>;
 
   const columns = [
@@ -127,7 +154,16 @@ export default function VendorPerformancePage() {
         </div>
       )}
 
-      <DataTable columns={columns} data={report?.rows ?? []} loading={loading} emptyLabel={`No trips departed or closed in ${monthName(month)}.`} paginate={false} />
+      <div className="flex items-center gap-3 flex-wrap">
+        <SearchInput value={q} onChange={setQ} placeholder="Search vendor or code…" width={260} />
+        <select className="tv-input" aria-label="Show vendors" value={show} onChange={(e) => setShow(e.target.value as Show)} style={{ minWidth: 200 }}>
+          {SHOW.map((s) => <option key={s.value} value={s.value}>{s.label}</option>)}
+        </select>
+        {narrowed && <button type="button" className="btn-ghost px-3 py-1.5" style={{ fontSize: 13 }} onClick={() => { setQ(''); setShow('all'); }}>Clear</button>}
+        {narrowed && report && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>Showing {rows.length} of {report.rows.length} vendors</span>}
+      </div>
+
+      <DataTable columns={columns} data={rows} loading={loading} emptyLabel={narrowed ? 'No vendors match these filters.' : `No trips departed or closed in ${monthName(month)}.`} paginate={false} />
 
       <div style={{ fontSize: 12, color: 'var(--text-dim)', maxWidth: 760 }}>
         How a closed trip is judged: time taken = closing time − dispatch time (planned start when there is no dispatch time) − halt at touching points, against its TAT.
