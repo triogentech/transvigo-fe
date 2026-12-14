@@ -146,7 +146,7 @@ export default function PaymentTallyPage() {
     { key: 'vendorName', header: 'Vendor', filter: <ColumnFilter label="Vendor" type="select" options={companies} value={filters.loadProviderId ?? ''} onChange={(v: string) => patch({ loadProviderId: v })} />, render: (r: TripBill) => r.vendorName ?? '—' },
     { key: 'vendorCode', header: 'Vendor Code', render: (r: TripBill) => mono(r.vendorCode ?? '—') },
     { key: 'tds', header: 'TDS', render: (r: TripBill) => (r.tdsApplicable ? <Pill color="var(--accent-teal)">Yes</Pill> : <span style={{ color: 'var(--text-muted)' }}>No</span>) },
-    { key: 'freight', header: 'Freight', render: (r: TripBill) => mono(inr(r.freight)) },
+    { key: 'freight', header: 'Freight', render: (r: TripBill) => (r.extraCharges ? <span title={`Freight ${inr(r.baseFreight ?? 0)} + extra charges ${inr(r.extraCharges)}`}>{mono(inr(r.freight))}<span style={{ color: 'var(--text-dim)', fontSize: 11 }}> +extra</span></span> : mono(inr(r.freight))) },
     { key: 'advance', header: 'Advance', render: (r: TripBill) => mono(inr(r.advance)) },
     { key: 'balance', header: 'Balance', render: (r: TripBill) => mono(inr(r.balance)) },
     { key: 'tdsAmount', header: 'TDS 1%', render: (r: TripBill) => mono(r.tdsApplicable ? `− ${inr(r.tdsAmount)}` : '—') },
@@ -229,7 +229,7 @@ export default function PaymentTallyPage() {
               {edit.tripNumber} · {edit.route} · {edit.vendorName ?? 'No vendor'} {edit.vendorCode ? `(${edit.vendorCode})` : ''} · {edit.vehicleNumber ?? '—'}
             </div>
             <div className="tv-card-flat" style={{ padding: 12, fontSize: 13, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 4 }}>
-              <span>Freight</span><span className="font-mono">{inr(edit.freight)}</span>
+              <span>Freight{edit.extraCharges ? <span style={{ color: 'var(--text-dim)' }}> (₹{(edit.baseFreight ?? 0).toLocaleString('en-IN')} + extra charges ₹{edit.extraCharges.toLocaleString('en-IN')})</span> : null}</span><span className="font-mono">{inr(edit.freight)}</span>
               <span>Advance</span><span className="font-mono">− {inr(edit.advance)}</span>
               <span>Balance</span><span className="font-mono">{inr(edit.balance)}</span>
               <span>TDS 1% on freight</span><span className="font-mono">− {inr(preview.tds)}</span>

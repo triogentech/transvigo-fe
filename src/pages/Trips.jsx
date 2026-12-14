@@ -17,6 +17,7 @@ import { SearchInput } from '../components/SearchInput';
 import { DateTimeInput } from '../components/DateTimeInput';
 import { ColumnFilter, ActiveFilters, rangeLabel } from '../components/ColumnFilter';
 import { AsyncSelect } from '../components/AsyncSelect.tsx';
+import { ExtraCharges } from '../components/ExtraCharges.tsx';
 import { cx, formatINR, dateTime, shortDate, routeText } from '../lib/utils.js';
 import { useTripsPage } from '../hooks/useTripsPage.ts';
 import { getTripDetailPage } from '../api/pages.api.ts';
@@ -841,7 +842,7 @@ function CreateTripModal({ open, onOpenChange, createTrip, allDrivers, allLoadPr
 }
 
 // ── TripDetailModal ──
-function TripDetailModal({ tripId, open, onOpenChange, refreshKey = 0, onApprove, onSendBack }) {
+function TripDetailModal({ tripId, open, onOpenChange, refreshKey = 0, onApprove, onSendBack, onExtraChanged }) {
   const [detail, setDetail] = useState(null);
   const [tripLoading, setTripLoading] = useState(false);
   const [tripError, setTripError] = useState(null);
@@ -1013,6 +1014,7 @@ function TripDetailModal({ tripId, open, onOpenChange, refreshKey = 0, onApprove
                       <div className="font-mono" style={{ fontSize: 16, color: 'var(--text-muted)', marginTop: 3 }}>{formatINR(trip.advanceAmount)}</div>
                     </div>
                   </div>
+                  <ExtraCharges tripId={trip.id} baseFreight={trip.freightTotalAmount ?? 0} onChanged={onExtraChanged} />
                   {trip.loadProvider && (
                     <div style={{ marginTop: 10, paddingTop: 10, borderTop: '1px solid var(--border)', fontSize: 12, color: 'var(--text-muted)' }}>
                       Vendor: {trip.loadProvider.name}{trip.vendorCode ? <span className="font-mono"> · {trip.vendorCode}</span> : null}
@@ -1421,7 +1423,12 @@ export default function Trips() {
       header: 'Freight',
       align: 'right',
       className: 'whitespace-nowrap',
-      render: (row) => <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-primary)' }}>{formatINR(row.freightTotalAmount)}</span>,
+      render: (row) => (
+        <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-primary)' }} title={row.extraChargesAmount ? `Freight ${formatINR(row.freightTotalAmount)} + extra charges ${formatINR(row.extraChargesAmount)}` : undefined}>
+          {formatINR((row.freightTotalAmount || 0) + (row.extraChargesAmount || 0))}
+          {row.extraChargesAmount ? <span style={{ color: 'var(--text-dim)', fontSize: 10 }}> +extra</span> : null}
+        </span>
+      ),
     },
     {
       key: 'advanceAmount',
@@ -1696,7 +1703,7 @@ export default function Trips() {
       />
 
       {/* Trip Detail Modal */}
-      <TripDetailModal tripId={selectedTripId} open={detailOpen} onOpenChange={setDetailOpen} refreshKey={detailKey} onApprove={approveOne} onSendBack={(trip, stage) => setSendBack({ trip, stage })} />
+      <TripDetailModal tripId={selectedTripId} open={detailOpen} onOpenChange={setDetailOpen} refreshKey={detailKey} onApprove={approveOne} onSendBack={(trip, stage) => setSendBack({ trip, stage })} onExtraChanged={() => void refetch()} />
 
       {/* Cancel Trip — controlled AlertDialog */}
       <AlertDialog.Root open={!!cancelTrip} onOpenChange={(open) => { if (!open) setCancelTrip(null); }}>

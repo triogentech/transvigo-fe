@@ -654,7 +654,7 @@ export type TripBillStatus = 'pending' | 'partial' | 'paid';
 export interface TripBill {
   id: string; tripId: string; invoiceNumber: string; billDate: string;
   tripStartDate: string | null; route: string; tripNumber: string; tripCloseDate: string | null;
-  freight: number; advance: number; balance: number;
+  freight: number; baseFreight?: number; extraCharges?: number; advance: number; balance: number;
   gstApplicable: boolean; gstRate: number; gstAmount: number; gstReceived: number; gstRemaining: number; gstTransferDate: string | null;
   /** Freight remaining plus GST remaining. */
   totalOutstanding: number;
