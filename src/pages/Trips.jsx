@@ -1190,8 +1190,9 @@ export default function Trips() {
   } = useTripsPage({
     page: 1,
     pageSize: initialPageSize,
-    status: initialTab === 'all' || initialTab === 'approval' ? undefined : initialTab,
+    status: initialTab === 'all' || initialTab === 'approval' || initialTab === 'late' ? undefined : initialTab,
     ...(initialTab === 'approval' ? { approval: 'pending' } : {}),
+    ...(initialTab === 'late' ? { late: 'true' } : {}),
   });
   const [search, setSearch] = useState('');
 
@@ -1225,7 +1226,8 @@ export default function Trips() {
     setActiveTab(tab);
     saveTripsPrefs({ tab });
     // 'approval' = trips a driver created or closed that are waiting for operations
-    setFilters({ ...filters, status: tab === 'all' || tab === 'approval' ? undefined : tab, approval: tab === 'approval' ? 'pending' : undefined, page: 1 });
+    // 'late' = still in transit past the planned end time
+    setFilters({ ...filters, status: tab === 'all' || tab === 'approval' || tab === 'late' ? undefined : tab, approval: tab === 'approval' ? 'pending' : undefined, late: tab === 'late' ? 'true' : undefined, page: 1 });
   }
 
   const [sendBack, setSendBack] = useState(null);
@@ -1262,6 +1264,7 @@ export default function Trips() {
     in_transit: statusCounts?.inTransit ?? 0,
     completed: statusCounts?.completed ?? 0,
     approval: statusCounts?.pendingApproval ?? 0,
+    late: statusCounts?.late ?? 0,
   };
 
   // column filters (the status tabs and the search are separate); an empty value removes the filter
@@ -1612,6 +1615,7 @@ export default function Trips() {
           { value: 'created', label: 'Created', count: counts.created },
           { value: 'in_transit', label: 'In Transit', count: counts.in_transit },
           { value: 'completed', label: 'Completed', count: counts.completed },
+          { value: 'late', label: 'Late', count: counts.late },
           { value: 'approval', label: 'Needs approval', count: counts.approval },
         ]}
       />
