@@ -6,6 +6,7 @@ import { usePermissions } from '../context/PermissionsContext';
 import { ErrorBanner, LoadingButton } from '../components/states';
 import { ColumnFilter } from '../components/ColumnFilter';
 import { SearchInput } from '../components/SearchInput';
+import { DEPARTURES_CHANGED } from '../components/DueDepartures';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import * as UIns from '../components/ui.jsx';
 const UI = UIns as unknown as Record<string, any>;
@@ -54,6 +55,7 @@ export default function DeparturePlanningPage() {
       await updateDeparture(tripId, body);
       toast.success(done);
       setEdit(null);
+      window.dispatchEvent(new Event(DEPARTURES_CHANGED));
       await load();
     } catch (e) {
       toast.error(errMessage(e));
