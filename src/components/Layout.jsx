@@ -5,7 +5,7 @@ import * as Dialog from '@radix-ui/react-dialog';
 import * as Separator from '@radix-ui/react-separator';
 import {
   AlertTriangle, ArrowRight, BarChart3, Gauge, Bell, Building2, CheckCircle2, CircleDot, ClipboardList, CreditCard, FileSearch,
-  Fuel, Info, Landmark, LayoutDashboard, LogOut, MapPin, Moon, Package,
+  Fuel, Info, Landmark, LayoutDashboard, CalendarClock, LogOut, MapPin, Moon, Package,
   PackageSearch, ReceiptText, Wallet, Route as RouteIcon, Search, ShieldCheck, Sun, Truck,
   UserCog, Users, Warehouse, Wrench,
 } from 'lucide-react';
@@ -26,6 +26,7 @@ const NAV = [
   { group: 'OPERATIONS', items: [
     { label: 'Dashboard',  icon: LayoutDashboard, to: '/' },
     { label: 'Trips',      icon: RouteIcon,        to: '/trips',       permission: 'trips' },
+    { label: 'Departure Planning', icon: CalendarClock, to: '/departure-planning', permission: 'trips' },
     { label: 'Tickets',    icon: AlertTriangle,     to: '/tickets',     permission: 'tickets' },
     { label: 'Analytics',  icon: BarChart3,         to: '/analytics',   permission: 'vehicles' },
     { label: 'Vendor Performance', icon: Gauge,     to: '/vendor-performance', permission: 'trips' },
