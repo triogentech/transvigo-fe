@@ -1424,9 +1424,9 @@ export default function Trips() {
       align: 'right',
       className: 'whitespace-nowrap',
       render: (row) => (
-        <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-primary)' }} title={row.extraChargesAmount ? `Freight ${formatINR(row.freightTotalAmount)} + extra charges ${formatINR(row.extraChargesAmount)}` : undefined}>
+        <span className="font-mono" style={{ fontSize: 12, color: 'var(--text-primary)' }} title={row.extraChargesAmount ? `Freight ${formatINR(row.freightTotalAmount)} ${row.extraChargesAmount < 0 ? '− penalty' : '+ extra charges'} ${formatINR(Math.abs(row.extraChargesAmount))}` : undefined}>
           {formatINR((row.freightTotalAmount || 0) + (row.extraChargesAmount || 0))}
-          {row.extraChargesAmount ? <span style={{ color: 'var(--text-dim)', fontSize: 10 }}> +extra</span> : null}
+          {row.extraChargesAmount ? <span style={{ color: 'var(--text-dim)', fontSize: 10 }}> {row.extraChargesAmount < 0 ? '−penalty' : '+extra'}</span> : null}
         </span>
       ),
     },
