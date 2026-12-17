@@ -45,6 +45,7 @@ import SparePartsPage from './pages/SparePartsPage';
 import TyreHubPage from './pages/TyreHubPage';
 import InvoicesPage from './pages/InvoicesPage';
 import PaymentTallyPage from './pages/PaymentTallyPage';
+import DeparturePlanningPage from './pages/DeparturePlanningPage';
 import AnalyticsPage from './pages/AnalyticsPage';
 import VendorPerformancePage from './pages/VendorPerformancePage';
 import MaintenancePage from './pages/MaintenancePage';
@@ -72,6 +73,7 @@ export default function App() {
                 <Route path="job-cards" element={<RequirePermission module="job-cards" action="canRead"><JobCardsPage /></RequirePermission>} />
                 <Route path="spare-parts" element={<RequirePermission module="spare-parts" action="canRead"><SparePartsPage /></RequirePermission>} />
                 <Route path="tyres" element={<RequirePermission module="tyre-management" action="canRead"><TyreHubPage /></RequirePermission>} />
+                <Route path="departure-planning" element={<RequirePermission module="trips" action="canRead"><DeparturePlanningPage /></RequirePermission>} />
                 <Route path="payment-tally" element={<RequirePermission module="trip-bills" action="canRead"><PaymentTallyPage /></RequirePermission>} />
                 <Route path="invoices" element={<RequirePermission module="invoices" action="canRead"><InvoicesPage /></RequirePermission>} />
                 <Route path="vendor-performance" element={<RequirePermission module="trips" action="canRead"><VendorPerformancePage /></RequirePermission>} />
