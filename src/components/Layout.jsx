@@ -13,6 +13,7 @@ import { TVAvatar, Popover } from './ui.jsx';
 import { ImpersonationBanner } from './ImpersonationBanner.tsx';
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../context/PermissionsContext';
+import { useDueDepartures } from './DueDepartures';
 import { useTrips } from '../hooks/useTrips';
 import { useVehicles } from '../hooks/useVehicles';
 import { useDrivers } from '../hooks/useDrivers';
@@ -66,6 +67,8 @@ function Sidebar() {
   const { user, logout } = useAuth();
   const { hasPermission } = usePermissions();
   const isAdmin = user?.roleName === 'Admin';
+  const due = useDueDepartures();
+  const counts = { '/departure-planning': due ? due.dueToday.length + due.overdue.length : 0 };
 
   const visibleGroups = NAV
     .map((g) => ({
@@ -120,6 +123,7 @@ function Sidebar() {
                   >
                     <it.icon size={16} style={{ color: isActive ? 'var(--accent-navy)' : 'inherit' }} />
                     <span style={{ fontSize: 13 }}>{it.label}</span>
+                    {counts[it.to] > 0 && <span className="ml-auto font-medium font-mono" data-count={it.to} title="Due today or overdue" style={{ fontSize: 11, color: '#fff', background: 'var(--danger)', padding: '0 6px', borderRadius: 999 }}>{counts[it.to]}</span>}
                     {it.badge && <span className="ml-auto uppercase font-medium" style={{ fontSize: 9, color: 'var(--status-pending-text)', background: 'var(--status-pending-bg)', border: '1px solid var(--status-pending-border)', padding: '0 5px', borderRadius: 4 }}>{it.badge}</span>}
                   </div>
                 )}

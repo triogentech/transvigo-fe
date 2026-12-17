@@ -15,6 +15,7 @@ import {
 import { SkeletonCard, SkeletonTable, ErrorBanner } from '../components/states.tsx';
 import { useDashboardPage } from '../hooks/useDashboardPage';
 import { TeamActivityCard } from '../components/TeamActivityCard';
+import { DueDeparturesCard } from '../components/DueDepartures';
 import { formatINR, routeText } from '../lib/utils.js';
 // useRole removed — Layout no longer exports role-switcher context
 
@@ -235,6 +236,8 @@ export default function Dashboard() {
           </button>
         }
       />
+
+      <DueDeparturesCard />
 
       {/* 2. Stat Cards */}
       <div className="grid grid-cols-4 gap-4">
