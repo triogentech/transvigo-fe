@@ -18,10 +18,12 @@ export interface TripBillFilters {
   tripStartTo?: string;
   tripCloseFrom?: string;
   tripCloseTo?: string;
+  /** Longest overdue first; default is newest trip close first. */
+  sort?: 'overdue';
 }
 export interface TripBillsResponse { data: TripBill[]; summary: TripBillSummary }
 
 export const getTripBills = (f: TripBillFilters = {}) =>
-  get<TripBillsResponse>('/api/trip-bills', { page: 1, pageSize: 200, ...withDayBounds(f) });
+  get<TripBillsResponse>('/api/trip-bills', { page: 1, pageSize: 2000, ...withDayBounds(f) });
 
 export const updateTripBill = (id: string, body: UpdateTripBillBody) => put<TripBill>(`/api/trip-bills/${id}`, body);

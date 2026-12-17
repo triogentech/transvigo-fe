@@ -1,7 +1,7 @@
 import { del, get, post, put } from './client';
 
-export type ExtraChargeType = 'parking' | 'halting' | 'toll' | 'other';
-export const EXTRA_CHARGE_LABEL: Record<ExtraChargeType, string> = { parking: 'Parking', halting: 'Halting', toll: 'Toll', other: 'Other' };
+export type ExtraChargeType = 'parking' | 'halting' | 'toll' | 'other' | 'penalty';
+export const EXTRA_CHARGE_LABEL: Record<ExtraChargeType, string> = { parking: 'Parking', halting: 'Halting', toll: 'Toll', other: 'Other extra expense', penalty: 'Penalty (less)' };
 
 export interface ExtraCharge { id: string; tripId: string; type: ExtraChargeType; amount: number; chargeDate: string; remark: string | null }
 export interface ExtraChargeBody { type: ExtraChargeType; amount: number; chargeDate: string; remark?: string | null }

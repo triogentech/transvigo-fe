@@ -8,6 +8,8 @@ import { ErrorBanner, LoadingButton } from '../components/states';
 import { ColumnFilter, ActiveFilters, rangeLabel } from '../components/ColumnFilter';
 import { SearchInput } from '../components/SearchInput';
 import { usePermissions } from '../context/PermissionsContext';
+import { ExtraCharges } from '../components/ExtraCharges';
+import { updateTrip } from '../api/trips.api';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import * as UIns from '../components/ui.jsx';
@@ -38,6 +40,8 @@ export default function PaymentTallyPage() {
   const toast = useToast();
   const { hasPermission } = usePermissions();
   const canEdit = hasPermission('trip-bills', 'canUpdate');
+  const canEditFreight = hasPermission('trips', 'canUpdate');
+  const [freightDraft, setFreightDraft] = useState<string | null>(null); // null: not being edited
   const [rows, setRows] = useState<TripBill[]>([]);
   const [summary, setSummary] = useState<TripBillSummary | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,6 +73,7 @@ export default function PaymentTallyPage() {
   useEffect(() => { void getSelect('vendors', { status: 'load_provider' }).then(setCompanies).catch(() => undefined); }, []);
 
   const openEdit = (b: TripBill) => {
+    setFreightDraft(null);
     setEdit(b);
     setForm({
       invoiceNumber: b.invoiceNumber, penaltyAmount: String(b.penaltyAmount), penaltyRemark: b.penaltyRemark ?? '',
@@ -96,6 +101,34 @@ export default function PaymentTallyPage() {
       toast.success(`Bill ${form.invoiceNumber.trim()} updated`);
       setEdit(null);
       await load();
+    } catch (e) {
+      toast.error(errMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  // An extra charge changes the bill's amounts: refresh the open bill, keeping what has been typed in the form.
+  const refreshBill = async (bill: TripBill) => {
+    try {
+      const fresh = (await getTripBills({ invoiceNumber: bill.invoiceNumber })).data.find((b) => b.id === bill.id);
+      if (fresh) setEdit((open) => (open?.id === fresh.id ? fresh : open));
+      await load();
+    } catch (e) {
+      toast.error(errMessage(e));
+    }
+  };
+
+  // The agreed freight lives on the trip; the bill reads it from there.
+  const saveFreight = async (bill: TripBill) => {
+    const amount = Number(freightDraft);
+    if (freightDraft === '' || !Number.isInteger(amount) || amount < 0) return toast.error('Enter the freight in whole rupees');
+    setSaving(true);
+    try {
+      await updateTrip(bill.tripId, { freightTotalAmount: amount });
+      toast.success('Freight updated');
+      setFreightDraft(null);
+      await refreshBill(bill);
     } catch (e) {
       toast.error(errMessage(e));
     } finally {
@@ -132,7 +165,14 @@ export default function PaymentTallyPage() {
     { key: 'tripStartDate', header: 'Trip Start', filter: days('tripStartFrom', 'tripStartTo', 'Trip Start'), render: (r: TripBill) => day(r.tripStartDate) },
     { key: 'tripCloseDate', header: 'Trip Close', filter: days('tripCloseFrom', 'tripCloseTo', 'Trip Close'), render: (r: TripBill) => day(r.tripCloseDate) },
     {
-      key: 'pendingDays', header: 'Overdue',
+      key: 'pendingDays',
+      header: (
+        <button type="button" aria-pressed={filters.sort === 'overdue'} title={filters.sort === 'overdue' ? 'Longest overdue first. Click for newest first.' : 'Show the longest overdue first'}
+          onClick={() => patch({ sort: filters.sort === 'overdue' ? undefined : 'overdue' })}
+          style={{ font: 'inherit', textTransform: 'inherit', letterSpacing: 'inherit', background: 'none', border: 0, padding: 0, cursor: 'pointer', color: filters.sort === 'overdue' ? 'var(--teal)' : 'inherit' }}>
+          Overdue {filters.sort === 'overdue' ? '↓' : '↕'}
+        </button>
+      ),
       filter: <ColumnFilter label="Overdue for" type="select" options={PENDING_OPTS} value={filters.pendingMinDays ?? ''} onChange={(v: string) => patch({ pendingMinDays: v })} />,
       render: (r: TripBill) => {
         if (r.pendingDays === null) return <span style={{ color: 'var(--text-dim)' }}>—</span>;
@@ -146,7 +186,7 @@ export default function PaymentTallyPage() {
     { key: 'vendorName', header: 'Vendor', filter: <ColumnFilter label="Vendor" type="select" options={companies} value={filters.loadProviderId ?? ''} onChange={(v: string) => patch({ loadProviderId: v })} />, render: (r: TripBill) => r.vendorName ?? '—' },
     { key: 'vendorCode', header: 'Vendor Code', render: (r: TripBill) => mono(r.vendorCode ?? '—') },
     { key: 'tds', header: 'TDS', render: (r: TripBill) => (r.tdsApplicable ? <Pill color="var(--accent-teal)">Yes</Pill> : <span style={{ color: 'var(--text-muted)' }}>No</span>) },
-    { key: 'freight', header: 'Freight', render: (r: TripBill) => (r.extraCharges ? <span title={`Freight ${inr(r.baseFreight ?? 0)} + extra charges ${inr(r.extraCharges)}`}>{mono(inr(r.freight))}<span style={{ color: 'var(--text-dim)', fontSize: 11 }}> +extra</span></span> : mono(inr(r.freight))) },
+    { key: 'freight', header: 'Freight', render: (r: TripBill) => (r.extraCharges ? <span title={`Freight ${inr(r.baseFreight ?? 0)} ${r.extraCharges < 0 ? '− penalty' : '+ extra charges'} ${inr(Math.abs(r.extraCharges))}`}>{mono(inr(r.freight))}<span style={{ color: 'var(--text-dim)', fontSize: 11 }}> {r.extraCharges < 0 ? '−penalty' : '+extra'}</span></span> : mono(inr(r.freight))) },
     { key: 'advance', header: 'Advance', render: (r: TripBill) => mono(inr(r.advance)) },
     { key: 'balance', header: 'Balance', render: (r: TripBill) => mono(inr(r.balance)) },
     { key: 'tdsAmount', header: 'TDS 1%', render: (r: TripBill) => mono(r.tdsApplicable ? `− ${inr(r.tdsAmount)}` : '—') },
@@ -213,7 +253,7 @@ export default function PaymentTallyPage() {
 
       <div style={{ overflowX: 'auto' }}>
         <div style={{ minWidth: 2750 }}>
-        <DataTable columns={columns} data={rows} loading={loading} emptyLabel="No bills yet. A bill is raised automatically when a trip is completed." pageSize={12} />
+        <DataTable key={filters.sort ?? 'recent'} columns={columns} data={rows} loading={loading} emptyLabel="No bills yet. A bill is raised automatically when a trip is completed." pageSize={12} />
         </div>
       </div>
 
@@ -229,11 +269,23 @@ export default function PaymentTallyPage() {
               {edit.tripNumber} · {edit.route} · {edit.vendorName ?? 'No vendor'} {edit.vendorCode ? `(${edit.vendorCode})` : ''} · {edit.vehicleNumber ?? '—'}
             </div>
             <div className="tv-card-flat" style={{ padding: 12, fontSize: 13, display: 'grid', gridTemplateColumns: '1fr auto', rowGap: 4 }}>
-              <span>Freight{edit.extraCharges ? <span style={{ color: 'var(--text-dim)' }}> (₹{(edit.baseFreight ?? 0).toLocaleString('en-IN')} + extra charges ₹{edit.extraCharges.toLocaleString('en-IN')})</span> : null}</span><span className="font-mono">{inr(edit.freight)}</span>
+              <span>Freight{edit.extraCharges ? <span style={{ color: 'var(--text-dim)' }}> ({inr(edit.baseFreight ?? 0)} {edit.extraCharges < 0 ? '− penalty' : '+ extra charges'} {inr(Math.abs(edit.extraCharges))})</span> : null}</span>
+              <span className="font-mono flex items-center gap-2 justify-end">
+                {inr(edit.freight)}
+                {canEditFreight && freightDraft === null && <button type="button" className="btn-ghost px-1.5 py-0.5" style={{ fontSize: 11 }} onClick={() => setFreightDraft(String(edit.baseFreight ?? edit.freight))}>Edit</button>}
+              </span>
+              {freightDraft !== null && (
+                <div className="flex items-center gap-2" style={{ gridColumn: '1 / -1', margin: '4px 0' }}>
+                  <label htmlFor="bill-freight" style={{ fontSize: 12, color: 'var(--text-muted)' }}>Agreed freight (₹)</label>
+                  <input id="bill-freight" type="number" min="0" step="1" autoFocus className="tv-input flex-1 font-mono" value={freightDraft} onChange={(e) => setFreightDraft(e.target.value)} />
+                  <button type="button" className="btn-brand" disabled={saving} onClick={() => void saveFreight(edit)}>Update freight</button>
+                  <button type="button" className="btn-ghost" onClick={() => setFreightDraft(null)}>Cancel</button>
+                </div>
+              )}
               <span>Advance</span><span className="font-mono">− {inr(edit.advance)}</span>
               <span>Balance</span><span className="font-mono">{inr(edit.balance)}</span>
               <span>TDS 1% on freight</span><span className="font-mono">− {inr(preview.tds)}</span>
-              <span>Penalty</span><span className="font-mono">− {inr(Number(form.penaltyAmount) || 0)}</span>
+              {edit.penaltyAmount > 0 && <><span>Penalty (on payment)</span><span className="font-mono">− {inr(Number(form.penaltyAmount) || 0)}</span></>}
               <span style={{ fontWeight: 600 }}>Total to pay</span><span className="font-mono" style={{ fontWeight: 600 }}>{inr(preview.total)}</span>
               <span>Received</span><span className="font-mono">− {inr(Number(form.rentPaidAmount) || 0)}</span>
               <span style={{ fontWeight: 600, color: preview.remaining ? 'var(--danger)' : 'var(--success)' }}>Freight remaining</span>
@@ -245,6 +297,7 @@ export default function PaymentTallyPage() {
                 <span className="font-mono" style={{ fontWeight: 600, color: preview.gstRemaining ? 'var(--danger)' : 'var(--success)' }}>{inr(preview.gstRemaining)}</span>
               </>}
             </div>
+            <ExtraCharges tripId={edit.tripId} baseFreight={edit.baseFreight ?? edit.freight} onChanged={() => void refreshBill(edit)} />
             <Field label="Invoice number"><input className="tv-input w-full font-mono" value={form.invoiceNumber} onChange={(e) => set('invoiceNumber', e.target.value)} /></Field>
             <div className="flex gap-3">
               <Field label="Transfer date"><input className="tv-input w-full" type="date" value={form.transferDate} onChange={(e) => set('transferDate', e.target.value)} /></Field>
@@ -256,10 +309,12 @@ export default function PaymentTallyPage() {
                 <Field label="GST received (₹)"><input className="tv-input w-full" type="number" min="0" value={form.gstPaidAmount} onChange={(e) => set('gstPaidAmount', e.target.value)} /></Field>
               </div>
             )}
-                        <div className="flex gap-3">
+            {edit.penaltyAmount > 0 && (
+              <div className="flex gap-3">
               <Field label="Penalty (₹)"><input className="tv-input w-full" type="number" min="0" value={form.penaltyAmount} onChange={(e) => set('penaltyAmount', e.target.value)} /></Field>
               <Field label="Penalty remark"><input className="tv-input w-full" value={form.penaltyRemark} onChange={(e) => set('penaltyRemark', e.target.value)} placeholder="e.g. late delivery" /></Field>
             </div>
+            )}
             <div className="flex gap-4 items-center" style={{ fontSize: 13 }}>
               <label><input type="checkbox" checked={form.tdsApplicable} onChange={(e) => set('tdsApplicable', e.target.checked)} /> TDS applies</label>
             </div>
