@@ -1,24 +1,29 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { getDepartures, updateDeparture, type Departure } from '../api/departures.api';
+import { Pencil, Trash2 } from 'lucide-react';
+import { getDepartures, saveDeparturePlanning, updateDeparture, type Departure } from '../api/departures.api';
 import { errMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { usePermissions } from '../context/PermissionsContext';
 import { ErrorBanner, LoadingButton } from '../components/states';
-import { ColumnFilter } from '../components/ColumnFilter';
-import { SearchInput } from '../components/SearchInput';
+import { AsyncSelect } from '../components/AsyncSelect';
 import { DEPARTURES_CHANGED } from '../components/DueDepartures';
+import { useHeaderSearch } from '../components/HeaderSearch';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import * as UIns from '../components/ui.jsx';
 const UI = UIns as unknown as Record<string, any>;
-const PageHeader: React.FC<any> = UI.PageHeader;
 const DataTable: React.FC<any> = UI.DataTable;
 const Modal: React.FC<any> = UI.Modal;
+const Pill: React.FC<any> = UI.Pill;
 const ConfirmDialog: React.FC<any> = UI.ConfirmDialog;
 
 const dmy = (iso: string) => iso.split('-').reverse().join('-');
-const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 10); // today on Indian time
+const istDay = (iso: string) => new Date(new Date(iso).getTime() + 330 * 60_000).toISOString().slice(0, 10);
+const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
+const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' });
 
-/** Next planned departure: when each vehicle is free next and where it should go. */
+interface Edit { date?: string; provider?: { id: string; name: string } | null }
+
+/** Next Departure Planning: vehicles about to become free, with the next date, route and load provider to plan. */
 export default function DeparturePlanningPage() {
   const toast = useToast();
   const { hasPermission } = usePermissions();
@@ -26,102 +31,167 @@ export default function DeparturePlanningPage() {
   const [rows, setRows] = useState<Departure[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [showRemoved, setShowRemoved] = useState(false);
-  const [search, setSearch] = useState('');
-  const [date, setDate] = useState('');
-  const [edit, setEdit] = useState<Departure | null>(null);
+  const [edits, setEdits] = useState<Record<string, Edit>>({});
+  const [routeFor, setRouteFor] = useState<Departure | null>(null);
   const [route, setRoute] = useState({ startPoint: '', endPoint: '' });
   const [saving, setSaving] = useState(false);
+  const search = useHeaderSearch('Search Vehicle / Route / Load Provider…');
 
   const latest = useRef(0);
   const load = useCallback(async () => {
-    const mine = ++latest.current; // switching between the two lists: only the newest answer may fill the table
-    setLoading(true);
+    const mine = ++latest.current;
     setError(null);
     try {
-      const res = await getDepartures(showRemoved);
+      const res = await getDepartures();
       if (mine === latest.current) setRows(res.data);
     } catch (e) {
       if (mine === latest.current) setError(errMessage(e));
     } finally {
       if (mine === latest.current) setLoading(false);
     }
-  }, [showRemoved]);
+  }, []);
   useEffect(() => { void load(); }, [load]);
 
-  const change = async (tripId: string, body: Parameters<typeof updateDeparture>[1], done: string) => {
+  const dateOf = (r: Departure) => edits[r.tripId]?.date ?? r.nextDepartureDate;
+  const providerOf = (r: Departure) => (r.tripId in edits && 'provider' in edits[r.tripId]! ? edits[r.tripId]!.provider ?? null : r.loadProvider);
+  const setEdit = (r: Departure, patch: Edit) => setEdits((e) => ({ ...e, [r.tripId]: { ...e[r.tripId], ...patch } }));
+  const unsaved = Object.keys(edits).length;
+
+  const afterChange = async () => { window.dispatchEvent(new Event(DEPARTURES_CHANGED)); await load(); };
+  const savePlanning = async () => {
     setSaving(true);
     try {
-      await updateDeparture(tripId, body);
-      toast.success(done);
-      setEdit(null);
-      window.dispatchEvent(new Event(DEPARTURES_CHANGED));
-      await load();
+      await saveDeparturePlanning(Object.entries(edits).map(([tripId, e]) => ({
+        tripId,
+        ...(e.date !== undefined ? { nextDepartureDate: e.date } : {}),
+        ...('provider' in e ? { loadProviderId: e.provider?.id ?? null } : {}),
+      })));
+      toast.success('Planning saved');
+      setEdits({});
+      await afterChange();
     } catch (e) {
       toast.error(errMessage(e));
     } finally {
       setSaving(false);
     }
   };
-  const saveRoute = () => {
-    if (!edit) return;
-    const startPoint = route.startPoint.trim(), endPoint = route.endPoint.trim();
-    if (!startPoint || !endPoint) return toast.error('Enter both From and To');
-    void change(edit.tripId, { startPoint, endPoint }, 'Route saved');
+  const saveRoute = async (r: Departure, body: Parameters<typeof updateDeparture>[1], done: string) => {
+    setSaving(true);
+    try {
+      await updateDeparture(r.tripId, body);
+      toast.success(done);
+      setRouteFor(null);
+      await afterChange();
+    } catch (e) {
+      toast.error(errMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
+  const remove = async (r: Departure) => {
+    try {
+      await updateDeparture(r.tripId, { removed: true });
+      setEdits(({ [r.tripId]: _gone, ...rest }) => rest);
+      toast.success(`${r.vehicleNumber} removed from planning`);
+      await afterChange();
+    } catch (e) {
+      toast.error(errMessage(e));
+    }
   };
 
   const q = search.trim().toLowerCase();
-  const shown = rows.filter((r) => (!date || r.plannedDate === date) && (!q || `${r.vehicleNumber} ${r.startPoint} ${r.endPoint}`.toLowerCase().includes(q)));
+  const shown = rows.filter((r) => !q || `${r.vehicleNumber} ${r.currentRoute} ${r.startPoint} ${r.endPoint} ${providerOf(r)?.name ?? ''}`.toLowerCase().includes(q));
+  const earliest = rows.map(dateOf).sort()[0];
 
   const columns = [
+    { key: 'vehicleNumber', header: 'Vehicle No.', render: (r: Departure) => <span className="font-mono" style={{ fontWeight: 600 }}>{r.vehicleNumber}</span> },
     {
-      key: 'plannedDate', header: 'Planned Date',
-      filter: <ColumnFilter label="Planned date" type="date" value={date} onChange={(d: string) => setDate(d)} />,
-      render: (r: Departure) => <span className="font-mono" style={r.plannedDate < today() ? { color: 'var(--danger)' } : undefined} title={r.plannedDate < today() ? 'This date has passed' : undefined}>{dmy(r.plannedDate)}</span>,
+      key: 'status', header: 'Current Trip Status',
+      render: (r: Departure) => r.tripStatus === 'in_transit' ? <Pill color="var(--accent-teal)">In Transit</Pill>
+        : r.tripStatus === 'completed' ? <Pill color="var(--success)">Completed{r.completedAt ? ` · ${shortDay(r.completedAt)}` : ''}</Pill>
+        : <Pill color="var(--warning)">Idle since {r.idleDays} {r.idleDays === 1 ? 'day' : 'days'}</Pill>,
+    },
+    { key: 'estimatedEndTime', header: 'Est. End Time', render: (r: Departure) => <span title={`Trip ${r.tripNumber}: ${r.currentRoute}`}>{when(r.estimatedEndTime)}</span> },
+    {
+      key: 'nextDepartureDate', header: 'Next Departure Date',
+      render: (r: Departure) => {
+        const d = dateOf(r);
+        const early = (r.dateSaved || edits[r.tripId]?.date !== undefined) && d < istDay(r.estimatedEndTime);
+        return (
+          <div>
+            <input type="date" className="tv-input" aria-label={`Next departure date for ${r.vehicleNumber}`} disabled={!canEdit} value={d} onChange={(e) => e.target.value && setEdit(r, { date: e.target.value })} />
+            {early && <div style={{ fontSize: 11, color: 'var(--warning)', marginTop: 3 }}>Before the vehicle is free ({dmy(istDay(r.estimatedEndTime))})</div>}
+          </div>
+        );
+      },
     },
     {
-      key: 'route', header: 'Next Planned Route',
+      key: 'route', header: 'Route',
       render: (r: Departure) => (
         <span className="flex items-center gap-2">
-          <span title={`Last trip ${r.lastTripNumber}: ${r.lastTripRoute}`}>{r.startPoint} → {r.endPoint}</span>
-          {r.routeEdited && <span style={{ fontSize: 11, color: 'var(--text-dim)' }}>edited</span>}
-          {canEdit && !showRemoved && <button type="button" className="btn-ghost px-1.5 py-0.5" style={{ fontSize: 11 }} aria-label={`Edit route for ${r.vehicleNumber}`} onClick={() => { setEdit(r); setRoute({ startPoint: r.startPoint, endPoint: r.endPoint }); }}>Edit</button>}
+          <span>{r.startPoint} → {r.endPoint}</span>
+          {canEdit && <button type="button" className="btn-ghost px-1.5 py-1" aria-label={`Edit route for ${r.vehicleNumber}`} onClick={() => { setRouteFor(r); setRoute({ startPoint: r.startPoint, endPoint: r.endPoint }); }}><Pencil size={13} /></button>}
         </span>
       ),
     },
-    { key: 'vehicleNumber', header: 'Vehicle No', render: (r: Departure) => <span className="font-mono" style={{ fontWeight: 600 }}>{r.vehicleNumber}</span> },
+    {
+      key: 'provider', header: 'Load Provider',
+      render: (r: Departure) => (
+        <div style={{ minWidth: 190 }} data-provider-for={r.vehicleNumber}>
+          <AsyncSelect entity="load-providers" value={providerOf(r)?.id ?? ''} valueLabel={providerOf(r)?.name} disabled={!canEdit} clearable clearLabel="No provider"
+            placeholder="Select provider" emptyLabel="No providers found"
+            onChange={(v: string, o?: { label: string }) => setEdit(r, { provider: v ? { id: v, name: o?.label ?? '' } : null })} />
+        </div>
+      ),
+    },
     {
       key: 'actions', header: '',
-      render: (r: Departure) => {
-        if (!canEdit) return null;
-        if (showRemoved) return <button type="button" className="btn-ghost" disabled={saving} onClick={() => void change(r.tripId, { removed: false }, `${r.vehicleNumber} is back in the list`)}>Put back</button>;
-        return <ConfirmDialog trigger={<button type="button" className="btn-ghost" style={{ color: 'var(--danger)' }}>Remove</button>} title={`Remove ${r.vehicleNumber}?`} description="It leaves this list until its next trip is created. You can put it back from Removed." confirmLabel="Remove" variant="destructive" onConfirm={() => void change(r.tripId, { removed: true }, `${r.vehicleNumber} removed`)} />;
-      },
+      render: (r: Departure) => canEdit ? (
+        <ConfirmDialog trigger={<button type="button" className="btn-ghost px-2 py-1" aria-label={`Remove ${r.vehicleNumber} from planning`} style={{ color: 'var(--danger)' }}><Trash2 size={15} /></button>}
+          title="Remove this vehicle from Next Departure Planning?" description="This will not cancel its current trip." confirmLabel="Remove" variant="destructive" onConfirm={() => void remove(r)} />
+      ) : null,
     },
   ];
 
   return (
     <div className="flex flex-col gap-5">
-      <PageHeader title="Departure Planning" breadcrumbs={['Operations', 'Departure Planning']} />
-      {error && <ErrorBanner message={error} onRetry={load} />}
-      <div className="flex items-center justify-between flex-wrap gap-3">
-        <h2 className="font-display" style={{ fontSize: 16, fontWeight: 700 }}>{showRemoved ? 'Removed vehicles' : 'Next Planned Departure'} <span style={{ color: 'var(--text-muted)', fontWeight: 400, fontSize: 13 }}>{shown.length}</span></h2>
-        <div className="flex items-center gap-3">
-          <SearchInput width={260} value={search} onChange={(v: string) => setSearch(v)} placeholder="Search vehicle or route…" />
-          {date && <button type="button" className="btn-ghost" onClick={() => setDate('')}>{dmy(date)} ✕</button>}
-          <button type="button" className="btn-ghost" aria-pressed={showRemoved} onClick={() => setShowRemoved((s) => !s)}>{showRemoved ? 'Back to the plan' : 'Removed'}</button>
-        </div>
+      <div>
+        <h1 className="font-display" style={{ fontSize: 24, fontWeight: 700 }}>Next Departure Planning</h1>
+        <p style={{ fontSize: 13, color: 'var(--text-muted)', marginTop: 2 }}>Plan the next trip for your available vehicles</p>
       </div>
-      <DataTable key={`${showRemoved}|${date}|${q}`} columns={columns} data={shown} loading={loading} pageSize={25} emptyLabel={showRemoved ? 'No vehicle has been removed.' : 'No departures to show.'} />
+      {error && <ErrorBanner message={error} onRetry={load} />}
 
-      <Modal open={!!edit} onOpenChange={(o: boolean) => { if (!o) setEdit(null); }} title={edit ? `Next route · ${edit.vehicleNumber}` : 'Next route'}
+      <div className="flex gap-8" data-section="planning-summary">
+        <div><div style={{ fontSize: 11, color: 'var(--text-dim)' }}>Vehicles in Planning</div><div className="font-display" style={{ fontSize: 20, fontWeight: 700 }}>{rows.length}</div></div>
+        <div><div style={{ fontSize: 11, color: 'var(--text-dim)' }}>Earliest Next Departure</div><div className="font-display" style={{ fontSize: 20, fontWeight: 700 }}>{earliest ? dmy(earliest) : '—'}</div></div>
+      </div>
+
+      <DataTable key={q} columns={columns} data={shown} loading={loading} pageSize={25} emptyLabel="No vehicles are due to become available in the next 24 hours." />
+
+      <div className="flex items-start justify-between gap-6">
+        <p style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 640 }}>
+          Planning is auto-generated from current trip estimates and previous route. Only vehicles expected to become available within the next 24 hours are shown. Modify plans if required.
+        </p>
+        {canEdit && (
+          <div className="flex items-center gap-3">
+            {unsaved > 0 && <span style={{ fontSize: 12, color: 'var(--warning)' }}>{unsaved} unsaved</span>}
+            <LoadingButton className="btn-brand" loading={saving} disabled={unsaved === 0} onClick={savePlanning}>Save Planning</LoadingButton>
+          </div>
+        )}
+      </div>
+
+      <Modal open={!!routeFor} onOpenChange={(o: boolean) => { if (!o) setRouteFor(null); }} title={routeFor ? `Route · ${routeFor.vehicleNumber}` : 'Route'}
         footer={<>
-          {edit?.routeEdited && <button type="button" className="btn-ghost" disabled={saving} onClick={() => void change(edit.tripId, { startPoint: null, endPoint: null }, 'Back to the return route')}>Use return route</button>}
-          <LoadingButton className="btn-brand" loading={saving} onClick={saveRoute}>Save</LoadingButton>
+          {routeFor?.routeEdited && <button type="button" className="btn-ghost" disabled={saving} onClick={() => void saveRoute(routeFor, { startPoint: null, endPoint: null }, 'Back to the return route')}>Use return route</button>}
+          <LoadingButton className="btn-brand" loading={saving} onClick={() => {
+            const startPoint = route.startPoint.trim(), endPoint = route.endPoint.trim();
+            if (!startPoint || !endPoint) return toast.error('Enter both From and To');
+            if (routeFor) void saveRoute(routeFor, { startPoint, endPoint }, 'Route saved');
+          }}>Save</LoadingButton>
         </>}>
-        {edit && (
+        {routeFor && (
           <div className="flex flex-col gap-3">
-            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Last trip {edit.lastTripNumber}: {edit.lastTripRoute}</div>
+            <div style={{ fontSize: 12, color: 'var(--text-muted)' }}>Current trip {routeFor.tripNumber}: {routeFor.currentRoute}</div>
             <div className="grid grid-cols-2 gap-3">
               <label className="text-xs" style={{ color: 'var(--text-muted)' }}>From<input className="tv-input w-full mt-1" aria-label="From" value={route.startPoint} onChange={(e) => setRoute({ ...route, startPoint: e.target.value })} /></label>
               <label className="text-xs" style={{ color: 'var(--text-muted)' }}>To<input className="tv-input w-full mt-1" aria-label="To" value={route.endPoint} onChange={(e) => setRoute({ ...route, endPoint: e.target.value })} /></label>

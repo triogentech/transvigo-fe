@@ -14,6 +14,7 @@ import { ImpersonationBanner } from './ImpersonationBanner.tsx';
 import { useAuth } from '../context/AuthContext';
 import { usePermissions } from '../context/PermissionsContext';
 import { useDueDepartures } from './DueDepartures';
+import { HeaderPageSearch, HeaderSearchProvider, useHasHeaderSearch } from './HeaderSearch';
 import { useTrips } from '../hooks/useTrips';
 import { useVehicles } from '../hooks/useVehicles';
 import { useDrivers } from '../hooks/useDrivers';
@@ -27,7 +28,7 @@ const NAV = [
   { group: 'OPERATIONS', items: [
     { label: 'Dashboard',  icon: LayoutDashboard, to: '/' },
     { label: 'Trips',      icon: RouteIcon,        to: '/trips',       permission: 'trips' },
-    { label: 'Departure Planning', icon: CalendarClock, to: '/departure-planning', permission: 'trips' },
+    { label: 'Next Departure Planning', icon: CalendarClock, to: '/departure-planning', permission: 'trips' },
     { label: 'Tickets',    icon: AlertTriangle,     to: '/tickets',     permission: 'tickets' },
     { label: 'Analytics',  icon: BarChart3,         to: '/analytics',   permission: 'vehicles' },
     { label: 'Vendor Performance', icon: Gauge,     to: '/vendor-performance', permission: 'trips' },
@@ -68,7 +69,7 @@ function Sidebar() {
   const { hasPermission } = usePermissions();
   const isAdmin = user?.roleName === 'Admin';
   const due = useDueDepartures();
-  const counts = { '/departure-planning': due ? due.dueToday.length + due.overdue.length : 0 };
+  const counts = { '/departure-planning': due ? due.count : 0 };
 
   const visibleGroups = NAV
     .map((g) => ({
@@ -123,7 +124,7 @@ function Sidebar() {
                   >
                     <it.icon size={16} style={{ color: isActive ? 'var(--accent-navy)' : 'inherit' }} />
                     <span style={{ fontSize: 13 }}>{it.label}</span>
-                    {counts[it.to] > 0 && <span className="ml-auto font-medium font-mono" data-count={it.to} title="Due today or overdue" style={{ fontSize: 11, color: '#fff', background: 'var(--danger)', padding: '0 6px', borderRadius: 999 }}>{counts[it.to]}</span>}
+                    {counts[it.to] > 0 && <span className="ml-auto font-medium font-mono" data-count={it.to} title="Vehicles in planning" style={{ fontSize: 11, color: '#fff', background: 'var(--danger)', padding: '0 6px', borderRadius: 999 }}>{counts[it.to]}</span>}
                     {it.badge && <span className="ml-auto uppercase font-medium" style={{ fontSize: 9, color: 'var(--status-pending-text)', background: 'var(--status-pending-bg)', border: '1px solid var(--status-pending-border)', padding: '0 5px', borderRadius: 4 }}>{it.badge}</span>}
                   </div>
                 )}
@@ -350,9 +351,11 @@ function NotificationBell() {
 // ── Topbar ──
 function Topbar() {
   const { user } = useAuth();
+  const hasPageSearch = useHasHeaderSearch();
   return (
     <header className="flex items-center justify-end gap-3 px-6 sticky top-0 z-20" style={{ height: 56, background: 'var(--bg-surface)', borderBottom: '1px solid var(--border)' }}>
-      <GlobalSearch />
+      <HeaderPageSearch />
+      {!hasPageSearch && <GlobalSearch />}
       <ThemeToggle />
       <NotificationBell />
       <Separator.Root orientation="vertical" style={{ width: 1, height: 24, background: 'var(--border)' }} />
@@ -395,6 +398,7 @@ export function LiveMapPlaceholder() {
 export default function Layout() {
   const location = useLocation();
   return (
+    <HeaderSearchProvider>
     <div style={{ minHeight: '100vh', background: 'var(--bg-page)' }}>
       <Sidebar />
       <div style={{ marginLeft: 240, minHeight: '100vh', display: 'flex', flexDirection: 'column' }}>
@@ -405,5 +409,6 @@ export default function Layout() {
         </main>
       </div>
     </div>
+    </HeaderSearchProvider>
   );
 }
