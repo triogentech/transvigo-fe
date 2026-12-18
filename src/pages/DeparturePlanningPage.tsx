@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Pencil, Trash2 } from 'lucide-react';
-import { getDepartures, saveDeparturePlanning, updateDeparture, type Departure } from '../api/departures.api';
+import { getDepartures, saveDeparturePlanning, updateDeparture, type Departure, type NotInUse } from '../api/departures.api';
 import { errMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import { usePermissions } from '../context/PermissionsContext';
@@ -29,6 +29,8 @@ export default function DeparturePlanningPage() {
   const { hasPermission } = usePermissions();
   const canEdit = hasPermission('trips', 'canUpdate');
   const [rows, setRows] = useState<Departure[]>([]);
+  const [idle, setIdle] = useState<NotInUse[]>([]);
+  const [tab, setTab] = useState<'planning' | 'idle'>('planning');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [edits, setEdits] = useState<Record<string, Edit>>({});
@@ -43,7 +45,7 @@ export default function DeparturePlanningPage() {
     setError(null);
     try {
       const res = await getDepartures();
-      if (mine === latest.current) setRows(res.data);
+      if (mine === latest.current) { setRows(res.data); setIdle(res.notInUse); }
     } catch (e) {
       if (mine === latest.current) setError(errMessage(e));
     } finally {
@@ -102,6 +104,19 @@ export default function DeparturePlanningPage() {
   const q = search.trim().toLowerCase();
   const shown = rows.filter((r) => !q || `${r.vehicleNumber} ${r.currentRoute} ${r.startPoint} ${r.endPoint} ${providerOf(r)?.name ?? ''}`.toLowerCase().includes(q));
   const earliest = rows.map(dateOf).sort()[0];
+  const shownIdle = idle.filter((r) => !q || `${r.vehicleNumber} ${r.lastRoute}`.toLowerCase().includes(q));
+  const idleColumns = [
+    { key: 'vehicleNumber', header: 'Vehicle No.', render: (r: NotInUse) => <span className="font-mono" style={{ fontWeight: 600 }}>{r.vehicleNumber}</span> },
+    { key: 'status', header: 'Current Trip Status', render: (r: NotInUse) => <Pill color="var(--text-muted)">Not in use · idle since {r.idleDays} days</Pill> },
+    { key: 'lastRoute', header: 'Last Trip', render: (r: NotInUse) => <span title={`Trip ${r.tripNumber}`}>{r.lastRoute}</span> },
+    { key: 'completedAt', header: 'Last Trip Ended', render: (r: NotInUse) => dmy(istDay(r.completedAt)) },
+  ];
+  const tabBtn = (id: 'planning' | 'idle', label: string, count: number) => (
+    <button type="button" role="tab" aria-selected={tab === id} data-tab={id} onClick={() => setTab(id)}
+      style={{ padding: '8px 14px', fontSize: 13, fontWeight: tab === id ? 600 : 400, color: tab === id ? 'var(--accent-navy)' : 'var(--text-secondary)', borderBottom: tab === id ? '2px solid var(--accent-navy)' : '2px solid transparent', background: 'none' }}>
+      {label} <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-dim)' }}>{count}</span>
+    </button>
+  );
 
   const columns = [
     { key: 'vehicleNumber', header: 'Vehicle No.', render: (r: Departure) => <span className="font-mono" style={{ fontWeight: 600 }}>{r.vehicleNumber}</span> },
@@ -138,7 +153,7 @@ export default function DeparturePlanningPage() {
       key: 'provider', header: 'Load Provider',
       render: (r: Departure) => (
         <div style={{ minWidth: 190 }} data-provider-for={r.vehicleNumber}>
-          <AsyncSelect entity="load-providers" value={providerOf(r)?.id ?? ''} valueLabel={providerOf(r)?.name} disabled={!canEdit} clearable clearLabel="No provider"
+          <AsyncSelect entity="load-providers" value={providerOf(r)?.id ?? ''} valueLabel={providerOf(r)?.name} disabled={!canEdit}
             placeholder="Select provider" emptyLabel="No providers found"
             onChange={(v: string, o?: { label: string }) => setEdit(r, { provider: v ? { id: v, name: o?.label ?? '' } : null })} />
         </div>
@@ -161,6 +176,17 @@ export default function DeparturePlanningPage() {
       </div>
       {error && <ErrorBanner message={error} onRetry={load} />}
 
+      <div className="flex" role="tablist" style={{ borderBottom: '1px solid var(--border)' }}>
+        {tabBtn('planning', 'Next Departure Planning', rows.length)}
+        {tabBtn('idle', 'Not In Use', idle.length)}
+      </div>
+
+      {tab === 'idle' ? (
+        <>
+          <p style={{ fontSize: 12, color: 'var(--text-muted)' }}>Vehicles idle for more than 10 days are moved here automatically. A vehicle leaves this list when a new trip is created for it.</p>
+          <DataTable key={`idle|${q}`} columns={idleColumns} data={shownIdle} loading={loading} pageSize={25} emptyLabel="No vehicle has been idle for more than 10 days." />
+        </>
+      ) : (<>
       <div className="flex gap-8" data-section="planning-summary">
         <div><div style={{ fontSize: 11, color: 'var(--text-dim)' }}>Vehicles in Planning</div><div className="font-display" style={{ fontSize: 20, fontWeight: 700 }}>{rows.length}</div></div>
         <div><div style={{ fontSize: 11, color: 'var(--text-dim)' }}>Earliest Next Departure</div><div className="font-display" style={{ fontSize: 20, fontWeight: 700 }}>{earliest ? dmy(earliest) : '—'}</div></div>
@@ -179,6 +205,7 @@ export default function DeparturePlanningPage() {
           </div>
         )}
       </div>
+      </>)}
 
       <Modal open={!!routeFor} onOpenChange={(o: boolean) => { if (!o) setRouteFor(null); }} title={routeFor ? `Route · ${routeFor.vehicleNumber}` : 'Route'}
         footer={<>

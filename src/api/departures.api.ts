@@ -11,7 +11,10 @@ export interface Departure {
   loadProvider: { id: string; name: string } | null;
 }
 
-export const getDepartures = () => get<{ data: Departure[] }>('/api/trips/departures');
+/** A vehicle idle for more than 10 days: not being planned. */
+export interface NotInUse { vehicleId: string; vehicleNumber: string; tripId: string; tripNumber: string; lastRoute: string; completedAt: string; idleDays: number }
+
+export const getDepartures = () => get<{ data: Departure[]; notInUse: NotInUse[] }>('/api/trips/departures');
 export const saveDeparturePlanning = (items: Array<{ tripId: string; nextDepartureDate?: string; loadProviderId?: string | null }>) =>
   put<{ message: string }>('/api/trips/departures', { items });
 export const updateDeparture = (tripId: string, body: { removed: true } | { startPoint: string | null; endPoint: string | null }) =>
