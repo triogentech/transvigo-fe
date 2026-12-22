@@ -8,6 +8,7 @@ import { ErrorBanner, LoadingButton } from '../components/states';
 import { AsyncSelect } from '../components/AsyncSelect';
 import { DEPARTURES_CHANGED } from '../components/DueDepartures';
 import { useHeaderSearch } from '../components/HeaderSearch';
+import { ActiveFilters, ColumnFilter } from '../components/ColumnFilter';
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import * as UIns from '../components/ui.jsx';
 const UI = UIns as unknown as Record<string, any>;
@@ -21,6 +22,9 @@ const istDay = (iso: string) => new Date(new Date(iso).getTime() + 330 * 60_000)
 const when = (iso: string) => new Date(iso).toLocaleString('en-IN', { day: '2-digit', month: 'short', hour: '2-digit', minute: '2-digit', hour12: true, timeZone: 'Asia/Kolkata' });
 const shortDay = (iso: string) => new Date(iso).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', timeZone: 'Asia/Kolkata' });
 
+type Filters = { vehicle?: string; status?: string; endDay?: string; date?: string; route?: string; provider?: string };
+const STATUS_OPTS = [{ value: 'in_transit', label: 'In Transit' }, { value: 'completed', label: 'Completed' }, { value: 'idle', label: 'Idle' }];
+
 interface Edit { date?: string; provider?: { id: string; name: string } | null }
 
 /** Next Departure Planning: vehicles about to become free, with the next date, route and load provider to plan. */
@@ -30,6 +34,7 @@ export default function DeparturePlanningPage() {
   const canEdit = hasPermission('trips', 'canUpdate');
   const [rows, setRows] = useState<Departure[]>([]);
   const [idle, setIdle] = useState<NotInUse[]>([]);
+  const [filters, setFilters] = useState<Filters>({});
   const [tab, setTab] = useState<'planning' | 'idle'>('planning');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +50,12 @@ export default function DeparturePlanningPage() {
     setError(null);
     try {
       const res = await getDepartures();
-      if (mine === latest.current) { setRows(res.data); setIdle(res.notInUse); }
+      if (mine === latest.current) {
+        setRows(res.data); setIdle(res.notInUse);
+        // a vehicle whose next trip was created has left the list: its unsaved edits go with it
+        const here = new Set(res.data.map((r) => r.tripId));
+        setEdits((e) => (Object.keys(e).every((k) => here.has(k)) ? e : Object.fromEntries(Object.entries(e).filter(([k]) => here.has(k)))));
+      }
     } catch (e) {
       if (mine === latest.current) setError(errMessage(e));
     } finally {
@@ -53,6 +63,15 @@ export default function DeparturePlanningPage() {
     }
   }, []);
   useEffect(() => { void load(); }, [load]);
+  // keep the list current without a refresh: a vehicle drops off by itself once its next trip is created
+  useEffect(() => {
+    // the sidebar count follows the same refresh
+    const again = () => { if (document.visibilityState === 'visible') void load().then(() => window.dispatchEvent(new Event(DEPARTURES_CHANGED))); };
+    const timer = setInterval(again, 60_000);
+    document.addEventListener('visibilitychange', again);
+    window.addEventListener('focus', again);
+    return () => { clearInterval(timer); document.removeEventListener('visibilitychange', again); window.removeEventListener('focus', again); };
+  }, [load]);
 
   const dateOf = (r: Departure) => edits[r.tripId]?.date ?? r.nextDepartureDate;
   const providerOf = (r: Departure) => (r.tripId in edits && 'provider' in edits[r.tripId]! ? edits[r.tripId]!.provider ?? null : r.loadProvider);
@@ -102,7 +121,24 @@ export default function DeparturePlanningPage() {
   };
 
   const q = search.trim().toLowerCase();
-  const shown = rows.filter((r) => !q || `${r.vehicleNumber} ${r.currentRoute} ${r.startPoint} ${r.endPoint} ${providerOf(r)?.name ?? ''}`.toLowerCase().includes(q));
+  const has = (hay: string, needle?: string) => !needle || hay.toLowerCase().includes(needle.trim().toLowerCase());
+  const shown = rows.filter((r) =>
+    (!q || `${r.vehicleNumber} ${r.currentRoute} ${r.startPoint} ${r.endPoint} ${providerOf(r)?.name ?? ''}`.toLowerCase().includes(q))
+    && has(r.vehicleNumber, filters.vehicle)
+    && (!filters.status || r.tripStatus === filters.status)
+    && (!filters.endDay || istDay(r.estimatedEndTime) === filters.endDay)
+    && (!filters.date || dateOf(r) === filters.date)
+    && has(`${r.startPoint} ${r.endPoint}`, filters.route)
+    && has(providerOf(r)?.name ?? '', filters.provider));
+  const patch = (o: Filters) => setFilters((f) => { const n: Record<string, string | undefined> = { ...f, ...o }; for (const k of Object.keys(n)) if (!n[k]) delete n[k]; return n as Filters; });
+  const chips = [
+    filters.vehicle && { key: 'vehicle', label: 'Vehicle', value: filters.vehicle, onRemove: () => patch({ vehicle: '' }) },
+    filters.status && { key: 'status', label: 'Status', value: STATUS_OPTS.find((o) => o.value === filters.status)?.label ?? '', onRemove: () => patch({ status: '' }) },
+    filters.endDay && { key: 'endDay', label: 'Est. end', value: dmy(filters.endDay), onRemove: () => patch({ endDay: '' }) },
+    filters.date && { key: 'date', label: 'Next departure', value: dmy(filters.date), onRemove: () => patch({ date: '' }) },
+    filters.route && { key: 'route', label: 'Route', value: filters.route, onRemove: () => patch({ route: '' }) },
+    filters.provider && { key: 'provider', label: 'Provider', value: filters.provider, onRemove: () => patch({ provider: '' }) },
+  ].filter(Boolean) as { key: string; label: string; value: string; onRemove: () => void }[];
   const earliest = rows.map(dateOf).sort()[0];
   const shownIdle = idle.filter((r) => !q || `${r.vehicleNumber} ${r.lastRoute}`.toLowerCase().includes(q));
   const idleColumns = [
@@ -119,16 +155,16 @@ export default function DeparturePlanningPage() {
   );
 
   const columns = [
-    { key: 'vehicleNumber', header: 'Vehicle No.', render: (r: Departure) => <span className="font-mono" style={{ fontWeight: 600 }}>{r.vehicleNumber}</span> },
+    { key: 'vehicleNumber', header: 'Vehicle No.', filter: <ColumnFilter label="Vehicle No." type="text" value={filters.vehicle ?? ''} onChange={(v: string) => patch({ vehicle: v })} />, render: (r: Departure) => <span className="font-mono" style={{ fontWeight: 600 }}>{r.vehicleNumber}</span> },
     {
-      key: 'status', header: 'Current Trip Status',
+      key: 'status', header: 'Current Trip Status', filter: <ColumnFilter label="Current Trip Status" type="select" options={STATUS_OPTS} value={filters.status ?? ''} onChange={(v: string) => patch({ status: v })} />,
       render: (r: Departure) => r.tripStatus === 'in_transit' ? <Pill color="var(--accent-teal)">In Transit</Pill>
         : r.tripStatus === 'completed' ? <Pill color="var(--success)">Completed{r.completedAt ? ` · ${shortDay(r.completedAt)}` : ''}</Pill>
         : <Pill color="var(--warning)">Idle since {r.idleDays} {r.idleDays === 1 ? 'day' : 'days'}</Pill>,
     },
-    { key: 'estimatedEndTime', header: 'Est. End Time', render: (r: Departure) => <span title={`Trip ${r.tripNumber}: ${r.currentRoute}`}>{when(r.estimatedEndTime)}</span> },
+    { key: 'estimatedEndTime', header: 'Est. End Time', filter: <ColumnFilter label="Est. End Time" type="date" value={filters.endDay ?? ''} onChange={(d: string) => patch({ endDay: d })} />, render: (r: Departure) => <span title={`Trip ${r.tripNumber}: ${r.currentRoute}`}>{when(r.estimatedEndTime)}</span> },
     {
-      key: 'nextDepartureDate', header: 'Next Departure Date',
+      key: 'nextDepartureDate', header: 'Next Departure Date', filter: <ColumnFilter label="Next Departure Date" type="date" value={filters.date ?? ''} onChange={(d: string) => patch({ date: d })} />,
       render: (r: Departure) => {
         const d = dateOf(r);
         const early = (r.dateSaved || edits[r.tripId]?.date !== undefined) && d < istDay(r.estimatedEndTime);
@@ -141,7 +177,7 @@ export default function DeparturePlanningPage() {
       },
     },
     {
-      key: 'route', header: 'Route',
+      key: 'route', header: 'Route', filter: <ColumnFilter label="Route" type="text" value={filters.route ?? ''} onChange={(v: string) => patch({ route: v })} />,
       render: (r: Departure) => (
         <span className="flex items-center gap-2">
           <span>{r.startPoint} → {r.endPoint}</span>
@@ -150,7 +186,7 @@ export default function DeparturePlanningPage() {
       ),
     },
     {
-      key: 'provider', header: 'Load Provider',
+      key: 'provider', header: 'Load Provider', filter: <ColumnFilter label="Load Provider" type="text" value={filters.provider ?? ''} onChange={(v: string) => patch({ provider: v })} />,
       render: (r: Departure) => (
         <div style={{ minWidth: 190 }} data-provider-for={r.vehicleNumber}>
           <AsyncSelect entity="load-providers" value={providerOf(r)?.id ?? ''} valueLabel={providerOf(r)?.name} disabled={!canEdit}
@@ -192,7 +228,8 @@ export default function DeparturePlanningPage() {
         <div><div style={{ fontSize: 11, color: 'var(--text-dim)' }}>Earliest Next Departure</div><div className="font-display" style={{ fontSize: 20, fontWeight: 700 }}>{earliest ? dmy(earliest) : '—'}</div></div>
       </div>
 
-      <DataTable key={q} columns={columns} data={shown} loading={loading} pageSize={25} emptyLabel="No vehicles are due to become available in the next 24 hours." />
+      <ActiveFilters chips={chips} onClearAll={() => setFilters({})} />
+      <DataTable key={`${q}|${JSON.stringify(filters)}`} columns={columns} data={shown} loading={loading} pageSize={25} emptyLabel="No vehicles are due to become available in the next 24 hours." />
 
       <div className="flex items-start justify-between gap-6">
         <p style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 640 }}>
