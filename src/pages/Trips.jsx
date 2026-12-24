@@ -77,6 +77,13 @@ function runningTATMinutes(row) {
  */
 // ── Driver-created / driver-closed trips: what operations still have to approve ──
 const fmtHM = (min) => `${Math.floor((min || 0) / 60)}h ${String((min || 0) % 60).padStart(2, '0')}m`;
+const sortedPoints = (t) => (t?.touchingLocations ?? []).slice().sort((a, b) => a.sequence - b.sequence);
+const pointMinutes = (p) => (p.inTime && p.outTime ? Math.max(0, Math.round((new Date(p.outTime) - new Date(p.inTime)) / 60000)) : null);
+/** Total halt over the points that have both times; null when none has. */
+const haltTotal = (points) => {
+  const done = points.map(pointMinutes).filter((m) => m != null);
+  return done.length ? done.reduce((a, b) => a + b, 0) : null;
+};
 const pendingStage = (t) => {
   if (t.startApproval && t.startApproval !== 'approved') return 'start';
   if (t.closeApproval && t.closeApproval !== 'approved' && t.currentStatus === 'completed') return 'close';
@@ -1217,6 +1224,12 @@ export default function Trips() {
   const [completeTrip, setCompleteTrip] = useState(null);
   const [editTrip, setEditTrip] = useState(null);
   const [completeTime, setCompleteTime] = useState('');
+  const [completePoints, setCompletePoints] = useState([]);
+  useEffect(() => {
+    const local = (v) => (v ? toDatetimeLocalValue(new Date(v)) : '');
+    setCompletePoints(sortedPoints(completeTrip).map((p) => ({ name: p.name ?? '', sequence: p.sequence, inTime: local(p.inTime), outTime: local(p.outTime) })));
+  }, [completeTrip]);
+  const completeHalt = haltTotal(completePoints);
   const [completing, setCompleting] = useState(false);
 
   function openDetail(trip) {
@@ -1305,8 +1318,20 @@ export default function Trips() {
 
   async function handleCompleteConfirm() {
     if (!completeTrip) return;
+    const bad = completePoints.find((p) => p.inTime && p.outTime && new Date(p.outTime) < new Date(p.inTime));
+    if (bad) {
+      toast({ title: 'Check the touching times', description: `${bad.name || 'A touching point'}: out is before in.`, color: 'var(--danger)' });
+      return;
+    }
     setCompleting(true);
     try {
+      // Times first, so the penalty worked out on completion already counts the halt.
+      if (completePoints.some((p) => p.changed)) {
+        const iso = (v) => (v ? new Date(v).toISOString() : null);
+        await apiUpdateTrip(completeTrip.id, {
+          touchingLocations: completePoints.map((p) => ({ ...(p.name ? { name: p.name } : {}), sequence: p.sequence, inTime: iso(p.inTime), outTime: iso(p.outTime) })),
+        });
+      }
       const actualEndTime = completeTime ? new Date(completeTime).toISOString() : undefined;
       await apiUpdateTripStatus(completeTrip.id, 'completed', actualEndTime);
       toast({ title: 'Trip completed', description: `${completeTrip.tripNumber} marked as Completed`, color: 'var(--success)', icon: <CheckCircle2 size={16} style={{ color: 'var(--success)', flexShrink: 0 }} /> });
@@ -1374,16 +1399,36 @@ export default function Trips() {
     {
       key: 'touching',
       header: 'Touching',
+      render: (row) => {
+        const names = (row.touchingLocations ?? []).slice().sort((a, b) => a.sequence - b.sequence).map((l) => l.name || '—');
+        if (!names.length) return <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>—</span>;
+        return (
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', minWidth: 160, maxWidth: 260, lineHeight: 1.5 }}>
+            {names.join('  →  ')}
+          </div>
+        );
+      },
+    },
+    ...[['inTime', 'In time'], ['outTime', 'Out time']].map(([field, header]) => ({
+      key: field,
+      header,
       className: 'whitespace-nowrap',
       render: (row) => {
-        const locs = (row.touchingLocations ?? []).slice().sort((a, b) => a.sequence - b.sequence);
-        if (!locs.length) return <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>—</span>;
-        const names = locs.map((l) => l.name).filter(Boolean);
-        return (
-          <span title={names.join('  →  ')} style={{ fontSize: 12, color: 'var(--text-muted)' }}>
-            {locs.length} stop{locs.length > 1 ? 's' : ''}
-          </span>
-        );
+        const pts = sortedPoints(row);
+        if (!pts.length) return <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>—</span>;
+        return pts.map((p) => (
+          <div key={p.id} title={p.name || ''} style={{ fontSize: 12, color: 'var(--text-muted)' }}>{p[field] ? dateTime(p[field]) : '—'}</div>
+        ));
+      },
+    })),
+    {
+      key: 'touchingHalt',
+      header: 'Total touching halt',
+      align: 'right',
+      className: 'whitespace-nowrap',
+      render: (row) => {
+        const total = haltTotal(sortedPoints(row));
+        return <span className="font-mono" style={{ fontSize: 12, color: total == null ? 'var(--text-dim)' : 'var(--text-primary)' }}>{total == null ? '—' : fmtHM(total)}</span>;
       },
     },
     {
@@ -1744,7 +1789,7 @@ export default function Trips() {
           <AlertDialog.Overlay className="radix-overlay" />
           <AlertDialog.Content
             className="radix-content fixed left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 z-[60] p-5"
-            style={{ width: 'min(420px, calc(100vw - 32px))', background: 'var(--navy-mid)', border: '1px solid var(--border-hover)', borderRadius: 4 }}
+            style={{ width: 'min(420px, calc(100vw - 32px))', maxHeight: 'calc(100vh - 32px)', overflowY: 'auto', background: 'var(--navy-mid)', border: '1px solid var(--border-hover)', borderRadius: 4 }}
           >
             <AlertDialog.Title className="font-display font-bold" style={{ fontSize: 18, color: 'var(--text-primary)' }}>
               Complete Trip
@@ -1774,6 +1819,29 @@ export default function Trips() {
                 }}
               />
             </div>
+            {completePoints.length > 0 && (
+              <div style={{ marginTop: 16 }}>
+                {completePoints.map((p, i) => (
+                  <div key={p.sequence} style={{ marginBottom: 10 }}>
+                    <div style={{ fontSize: 12, color: 'var(--text-primary)', marginBottom: 4 }}>{p.name || `Touching point ${p.sequence}`}</div>
+                    {[['inTime', 'In time'], ['outTime', 'Out time']].map(([field, label]) => (
+                      <div key={field} style={{ marginBottom: 6 }}>
+                        <label style={{ fontSize: 11, color: 'var(--text-muted)', marginBottom: 4, display: 'block' }}>{label}</label>
+                        <DateTimeInput
+                          label={`${p.name || 'Touching point'} ${label.toLowerCase()}`}
+                          value={p[field]}
+                          onChange={(v) => setCompletePoints((ps) => ps.map((x, j) => (j === i ? { ...x, [field]: v, changed: true } : x)))}
+                          style={{ background: 'var(--navy-base)', border: '1px solid var(--border)', color: 'var(--text-primary)', padding: '7px 10px', borderRadius: 4, width: '100%', fontSize: 13, outline: 'none' }}
+                        />
+                      </div>
+                    ))}
+                  </div>
+                ))}
+                <div style={{ fontSize: 13, color: 'var(--text-muted)' }}>
+                  Total touching halt: <span data-testid="halt-total" className="font-mono" style={{ color: 'var(--text-primary)' }}>{completeHalt == null ? '—' : fmtHM(completeHalt)}</span>
+                </div>
+              </div>
+            )}
             <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8, marginTop: 20 }}>
               <AlertDialog.Cancel asChild>
                 <button className="btn-ghost px-3 py-1.5" style={{ fontSize: 13 }} disabled={completing}>Cancel</button>
