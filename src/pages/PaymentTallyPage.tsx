@@ -144,7 +144,7 @@ export default function PaymentTallyPage() {
   const text = (key: 'invoiceNumber' | 'tripNumber' | 'vehicleNumber', label: string) => (
     <ColumnFilter label={label} type="text" value={filters[key] ?? ''} onChange={(v: string) => patch({ [key]: v })} />
   );
-  const days = (from: 'tripStartFrom' | 'tripCloseFrom', to: 'tripStartTo' | 'tripCloseTo', label: string) => (
+  const days = (from: 'tripStartFrom' | 'tripCloseFrom' | 'transferFrom', to: 'tripStartTo' | 'tripCloseTo' | 'transferTo', label: string) => (
     <ColumnFilter label={label} type="date" value={filters[from] ?? ''} onChange={(d: string) => patch({ [from]: d, [to]: d })} />
   );
   const chips = [
@@ -153,6 +153,7 @@ export default function PaymentTallyPage() {
     ...(filters.vehicleNumber ? [{ key: 'veh', label: 'Vehicle', value: filters.vehicleNumber, onRemove: () => patch({ vehicleNumber: '' }) }] : []),
     ...(filters.tripStartFrom || filters.tripStartTo ? [{ key: 'ts', label: 'Trip start', value: rangeLabel({ from: filters.tripStartFrom, to: filters.tripStartTo }), onRemove: () => patch({ tripStartFrom: '', tripStartTo: '' }) }] : []),
     ...(filters.tripCloseFrom || filters.tripCloseTo ? [{ key: 'tc', label: 'Trip close', value: rangeLabel({ from: filters.tripCloseFrom, to: filters.tripCloseTo }), onRemove: () => patch({ tripCloseFrom: '', tripCloseTo: '' }) }] : []),
+    ...(filters.transferFrom || filters.transferTo ? [{ key: 'tr', label: 'Transfer date', value: rangeLabel({ from: filters.transferFrom, to: filters.transferTo }), onRemove: () => patch({ transferFrom: '', transferTo: '' }) }] : []),
     ...(filters.loadProviderId ? [{ key: 'ven', label: 'Vendor', value: companies.find((c) => c.value === filters.loadProviderId)?.label ?? 'selected', onRemove: () => patch({ loadProviderId: '' }) }] : []),
     ...(filters.pendingMinDays ? [{ key: 'pd', label: 'Overdue', value: PENDING_OPTS.find((o) => o.value === filters.pendingMinDays)?.label ?? `${filters.pendingMinDays}+ days`, onRemove: () => patch({ pendingMinDays: '' }) }] : []),
     ...(filters.status ? [{ key: 'st', label: 'Payment', value: STATUS_OPTS.find((o) => o.value === filters.status)?.label ?? filters.status, onRemove: () => patch({ status: '' }) }] : []),
@@ -190,9 +191,18 @@ export default function PaymentTallyPage() {
     { key: 'advance', header: 'Advance', render: (r: TripBill) => mono(inr(r.advance)) },
     { key: 'balance', header: 'Balance', render: (r: TripBill) => mono(inr(r.balance)) },
     { key: 'tdsAmount', header: 'TDS 1%', render: (r: TripBill) => mono(r.tdsApplicable ? `− ${inr(r.tdsAmount)}` : '—') },
-    { key: 'penalty', header: 'Penalty', render: (r: TripBill) => (r.penaltyAmount ? <span title={r.penaltyRemark ?? ''}>{mono(`− ${inr(r.penaltyAmount)}`)}{r.penaltyRemark ? <span style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.penaltyRemark.length > 24 ? `${r.penaltyRemark.slice(0, 24)}…` : r.penaltyRemark}</span> : null}</span> : '—') },
+    {
+      key: 'penalty', header: 'Penalty',
+      render: (r: TripBill) => {
+        const parts = r.chargePenalties ?? [];
+        const total = r.penaltyAmount + parts.reduce((n, v) => n + v, 0);
+        if (!total) return '—';
+        const note = [parts.length > 1 ? parts.map(inr).join(' + ') : '', parts.length ? 'already off freight' : '', r.penaltyRemark ?? ''].filter(Boolean).join(' · ');
+        return <span title={note}>{mono(`− ${inr(total)}`)}{note ? <span style={{ display: 'block', color: 'var(--text-dim)', fontSize: 11 }}>{note.length > 40 ? `${note.slice(0, 40)}…` : note}</span> : null}</span>;
+      },
+    },
     { key: 'totalToPay', header: 'Total to pay', render: (r: TripBill) => <span className="font-mono" style={{ fontWeight: 600 }}>{inr(r.totalToPay)}</span> },
-    { key: 'transferDate', header: 'Transfer Date', render: (r: TripBill) => day(r.transferDate) },
+    { key: 'transferDate', header: 'Transfer Date', filter: days('transferFrom', 'transferTo', 'Transfer Date'), render: (r: TripBill) => day(r.transferDate) },
     { key: 'rentPaidAmount', header: 'Rent Payment', render: (r: TripBill) => mono(inr(r.rentPaidAmount)) },
     { key: 'gstAmount', header: 'GST (separate)', render: (r: TripBill) => (r.gstApplicable ? <span title={`${r.gstRate}% of the freight, received separately`}>{mono(inr(r.gstAmount))}<span style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.gstRate}%</span></span> : '—') },
     { key: 'gstTransferDate', header: 'GST Date', render: (r: TripBill) => (r.gstApplicable ? day(r.gstTransferDate) : '—') },

@@ -18,6 +18,8 @@ export interface TripBillFilters {
   tripStartTo?: string;
   tripCloseFrom?: string;
   tripCloseTo?: string;
+  transferFrom?: string;
+  transferTo?: string;
   /** Longest overdue first; default is newest trip close first. */
   sort?: 'overdue';
 }

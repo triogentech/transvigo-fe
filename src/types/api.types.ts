@@ -659,7 +659,7 @@ export interface TripBill {
   /** Freight remaining plus GST remaining. */
   totalOutstanding: number;
   tdsApplicable: boolean; tdsAmount: number;
-  penaltyAmount: number; penaltyRemark: string | null;
+  penaltyAmount: number; penaltyRemark: string | null; chargePenalties?: number[];
   transferDate: string | null; rentPaidAmount: number;
   vehicleNumber: string | null; vendorId: string | null; vendorName: string | null; vendorCode: string | null;
   totalToPay: number; amountReceived: number; amountRemaining: number; status: TripBillStatus;
