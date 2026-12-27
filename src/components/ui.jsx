@@ -150,7 +150,7 @@ export function PageHeader({ title, breadcrumbs = [], actions }) {
 }
 
 // ── DataTable (sticky header, pagination, shimmer, empty state) ──
-export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel = 'No records found', loading = false, pageSize: initialPageSize = 10, paginate = true }) {
+export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel = 'No records found', loading = false, pageSize: initialPageSize = 10, paginate = true, dense = false }) {
   const [pageSize, setPageSize] = useState(initialPageSize);
   const [page, setPage] = useState(1);
   const total = data.length;
@@ -168,7 +168,7 @@ export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel 
                 {columns.map((c) => (
                   <th
                     key={c.key}
-                    className="px-3 py-2.5 font-body font-medium uppercase tracking-wide text-left"
+                    className={cx(dense ? 'px-2 py-2' : 'px-3 py-2.5', 'font-body font-medium uppercase tracking-wide text-left')}
                     style={{
                       color: 'var(--text-dim)', fontSize: 10.5, textAlign: c.align || 'left',
                       borderBottom: '1px solid var(--border)', width: c.width,
@@ -216,7 +216,7 @@ export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel 
                       {columns.map((c) => (
                         <td
                           key={c.key}
-                          className={cx('px-3 py-2.5', c.className)}
+                          className={cx(dense ? 'px-2 py-2' : 'px-3 py-2.5', c.className)}
                           style={{
                             textAlign: c.align || 'left', color: 'var(--text-primary)',
                             ...(c.sticky === 'right'

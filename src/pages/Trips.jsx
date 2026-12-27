@@ -1403,11 +1403,22 @@ export default function Trips() {
         const names = (row.touchingLocations ?? []).slice().sort((a, b) => a.sequence - b.sequence).map((l) => l.name || '—');
         if (!names.length) return <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>—</span>;
         return (
-          <div style={{ fontSize: 12, color: 'var(--text-muted)', minWidth: 160, maxWidth: 260, lineHeight: 1.5 }}>
+          <div style={{ fontSize: 12, color: 'var(--text-muted)', maxWidth: 220, lineHeight: 1.5 }}>
             {names.join('  →  ')}
           </div>
         );
       },
+    },
+    {
+      key: 'to',
+      header: 'To',
+      className: 'whitespace-nowrap',
+      render: (row) => (
+        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, color: 'var(--text-primary)' }}>
+          <ArrowRight size={12} style={{ color: 'var(--teal)', flexShrink: 0 }} />
+          {row.endPoint || '—'}
+        </span>
+      ),
     },
     ...[['inTime', 'In time'], ['outTime', 'Out time']].map(([field, header]) => ({
       key: field,
@@ -1430,17 +1441,6 @@ export default function Trips() {
         const total = haltTotal(sortedPoints(row));
         return <span className="font-mono" style={{ fontSize: 12, color: total == null ? 'var(--text-dim)' : 'var(--text-primary)' }}>{total == null ? '—' : fmtHM(total)}</span>;
       },
-    },
-    {
-      key: 'to',
-      header: 'To',
-      className: 'whitespace-nowrap',
-      render: (row) => (
-        <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 13, color: 'var(--text-primary)' }}>
-          <ArrowRight size={12} style={{ color: 'var(--teal)', flexShrink: 0 }} />
-          {row.endPoint || '—'}
-        </span>
-      ),
     },
     {
       key: 'distance',
@@ -1683,6 +1683,7 @@ export default function Trips() {
         <EmptyState title="No trips found" description="Create a new trip or adjust your filters." />
       ) : (
         <DataTable
+          dense
           columns={columns}
           data={trips}
           loading={loading}
