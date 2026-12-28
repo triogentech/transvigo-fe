@@ -149,8 +149,42 @@ export function PageHeader({ title, breadcrumbs = [], actions }) {
   );
 }
 
+// Saved column order first; columns added since it was saved keep their built-in place.
+function applyOrder(columns, order) {
+  const byKey = new Map(columns.map((c) => [c.key, c]));
+  const out = order.map((k) => byKey.get(k)).filter(Boolean);
+  columns.forEach((c, i) => { if (!out.includes(c)) out.splice(i, 0, c); });
+  return out;
+}
+const readOrder = (key) => { try { const v = JSON.parse(localStorage.getItem(key)); return Array.isArray(v) ? v : []; } catch { return []; } };
+
 // ── DataTable (sticky header, pagination, shimmer, empty state) ──
-export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel = 'No records found', loading = false, pageSize: initialPageSize = 10, paginate = true, dense = false }) {
+export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel = 'No records found', loading = false, pageSize: initialPageSize = 10, paginate = true, dense = false, reorderKey, renderExpanded }) {
+  // With `reorderKey`, headers can be dragged (or moved with Alt + arrow keys); the order is kept in this browser.
+  const [order, setOrder] = useState(() => (reorderKey ? readOrder(reorderKey) : []));
+  const dragged = React.useRef(null);
+  const [hidden, setHidden] = useState(() => (reorderKey ? readOrder(`${reorderKey}.hidden`) : []));
+  const ordered = applyOrder(columns, order);
+  const cols = ordered.filter((c) => !hidden.includes(c.key));
+  const choosable = ordered.filter((c) => c.sticky !== 'right'); // the actions column is always shown
+  const shown = choosable.filter((c) => !hidden.includes(c.key)).length;
+  const saveHidden = (next) => {
+    setHidden(next);
+    try { if (next.length) localStorage.setItem(`${reorderKey}.hidden`, JSON.stringify(next)); else localStorage.removeItem(`${reorderKey}.hidden`); } catch { /* storage blocked */ }
+  };
+  const movable = (c) => !!reorderKey && c.sticky !== 'right';
+  const saveOrder = (next) => {
+    setOrder(next);
+    try { if (next.length) localStorage.setItem(reorderKey, JSON.stringify(next)); else localStorage.removeItem(reorderKey); } catch { /* storage blocked: the order lasts until reload */ }
+  };
+  const move = (from, to) => {
+    const keys = ordered.map((c) => c.key); // hidden columns keep their place
+    const at = keys.indexOf(to);
+    if (from === to || !keys.includes(from) || at < 0 || !movable(ordered[at])) return;
+    keys.splice(keys.indexOf(from), 1);
+    keys.splice(at, 0, from);
+    saveOrder(keys);
+  };
   const [pageSize, setPageSize] = useState(initialPageSize);
   const [page, setPage] = useState(1);
   const total = data.length;
@@ -160,17 +194,55 @@ export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel 
 
   return (
     <div className="tv-card-flat overflow-hidden">
+      {reorderKey && (
+        <div className="flex justify-end gap-2 px-2 py-1" style={{ borderBottom: '1px solid var(--border)' }}>
+          {order.length > 0 && <button type="button" className="btn-ghost px-2 py-0.5" style={{ fontSize: 12 }} onClick={() => saveOrder([])}>Reset column order</button>}
+          <Popover
+            width={240}
+            trigger={<button type="button" className="btn-ghost px-2 py-0.5" style={{ fontSize: 12 }}>Columns{hidden.length > 0 ? ` (${shown}/${choosable.length})` : ''}</button>}
+          >
+            <div style={{ maxHeight: 320, overflowY: 'auto', fontSize: 13 }}>
+              {choosable.map((c) => {
+                const on = !hidden.includes(c.key);
+                return (
+                  <label key={c.key} className="flex items-center justify-between gap-3 py-1 pr-1 cursor-pointer">
+                    <span>{typeof c.header === 'string' ? c.header : c.label ?? c.key}</span>
+                    <TVSwitch checked={on} disabled={on && shown === 1} onCheckedChange={() => saveHidden(on ? [...hidden, c.key] : hidden.filter((k) => k !== c.key))} />
+                  </label>
+                );
+              })}
+            </div>
+            {hidden.length > 0 && <button type="button" className="btn-ghost px-2 py-1 mt-2" style={{ fontSize: 12 }} onClick={() => saveHidden([])}>Show all columns</button>}
+          </Popover>
+        </div>
+      )}
       <ScrollArea.Root className="w-full">
         <ScrollArea.Viewport className="w-full">
           <table className="w-full border-collapse" style={{ fontSize: 13 }}>
             <thead>
               <tr style={{ background: 'var(--navy-dark)' }}>
-                {columns.map((c) => (
+                {cols.map((c, i) => (
                   <th
                     key={c.key}
+                    data-col={c.key}
+                    {...(movable(c) ? {
+                      draggable: true,
+                      tabIndex: 0,
+                      title: 'Drag to move this column, or press Alt + left/right arrow',
+                      onDragStart: (e) => { dragged.current = c.key; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', c.key); },
+                      onDragOver: (e) => { if (dragged.current) e.preventDefault(); },
+                      onDrop: (e) => { e.preventDefault(); if (dragged.current) move(dragged.current, c.key); dragged.current = null; },
+                      onDragEnd: () => { dragged.current = null; },
+                      onKeyDown: (e) => {
+                        const next = e.key === 'ArrowLeft' ? cols[i - 1] : e.key === 'ArrowRight' ? cols[i + 1] : null;
+                        if (!e.altKey || !next || e.target !== e.currentTarget) return;
+                        e.preventDefault();
+                        move(c.key, next.key);
+                      },
+                    } : {})}
                     className={cx(dense ? 'px-2 py-2' : 'px-3 py-2.5', 'font-body font-medium uppercase tracking-wide text-left')}
                     style={{
-                      color: 'var(--text-dim)', fontSize: 10.5, textAlign: c.align || 'left',
+                      color: 'var(--text-dim)', fontSize: 10.5, textAlign: c.align || 'left', cursor: movable(c) ? 'grab' : undefined,
                       borderBottom: '1px solid var(--border)', width: c.width,
                       ...(c.sticky === 'right'
                         ? { position: 'sticky', right: 0, zIndex: 3, background: 'var(--bg-sunken)', borderLeft: '1px solid var(--border)' }
@@ -186,7 +258,7 @@ export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel 
               {loading
                 ? Array.from({ length: 4 }).map((_, i) => (
                     <tr key={i}>
-                      {columns.map((c) => (
+                      {cols.map((c) => (
                         <td key={c.key} className="px-3 py-3" style={{ borderBottom: '1px solid var(--border)' }}>
                           <div className="skeleton" style={{ height: 12, width: '70%' }} />
                         </td>
@@ -196,7 +268,7 @@ export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel 
                 : rows.length === 0
                 ? (
                     <tr>
-                      <td colSpan={columns.length}>
+                      <td colSpan={cols.length}>
                         <div className="flex flex-col items-center justify-center gap-2 py-16" style={{ color: 'var(--text-dim)' }}>
                           <Inbox size={28} />
                           <span style={{ fontSize: 13 }}>{emptyLabel}</span>
@@ -204,16 +276,16 @@ export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel 
                       </td>
                     </tr>
                   )
-                : rows.map((row, ri) => (
+                : rows.map((row, ri) => { const more = renderExpanded?.(row); return (
+                    <React.Fragment key={row.id ?? ri}>
                     <tr
-                      key={row.id ?? ri}
                       onClick={onRowClick ? () => onRowClick(row) : undefined}
                       className={cx('tv-row transition-colors', onRowClick && 'cursor-pointer', typeof rowClassName === 'function' ? rowClassName(row) : rowClassName)}
                       style={{ borderBottom: '1px solid var(--border)', '--row-bg': 'var(--bg-surface)' }}
                       onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--bg-hover)'; e.currentTarget.style.setProperty('--row-bg', 'var(--bg-hover)'); }}
                       onMouseLeave={(e) => { e.currentTarget.style.background = 'transparent'; e.currentTarget.style.setProperty('--row-bg', 'var(--bg-surface)'); }}
                     >
-                      {columns.map((c) => (
+                      {cols.map((c) => (
                         <td
                           key={c.key}
                           className={cx(dense ? 'px-2 py-2' : 'px-3 py-2.5', c.className)}
@@ -228,7 +300,9 @@ export function DataTable({ columns, data, onRowClick, rowClassName, emptyLabel 
                         </td>
                       ))}
                     </tr>
-                  ))}
+                    {more && <tr><td colSpan={cols.length} style={{ background: 'var(--bg-sunken)', borderBottom: '1px solid var(--border)', padding: '8px 16px' }}>{more}</td></tr>}
+                    </React.Fragment>
+                  ); })}
             </tbody>
           </table>
         </ScrollArea.Viewport>
