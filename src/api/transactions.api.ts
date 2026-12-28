@@ -10,3 +10,11 @@ export const createTransaction = (body: CreateTransactionBody) => post<Transacti
 export const updateTransaction = (id: string, body: Partial<CreateTransactionBody>) =>
   put<Transaction>(`/api/transactions/${id}`, body);
 export const deleteTransaction = (id: string) => del<void>(`/api/transactions/${id}`);
+
+export interface TransactionImportReport {
+  dryRun: boolean; willAdd: number; alreadyThere: number; spent: number; moved: number;
+  flagged: { row: number; date: string; particular: string; amount: number; reason: string }[];
+  skipped: { row: number; reason: string }[];
+}
+export const importTransactions = (dryRun: boolean, rows: import('../lib/txn-sheet-parse').TxnRowIn[]) =>
+  post<TransactionImportReport>('/api/transactions/import', { dryRun, rows });

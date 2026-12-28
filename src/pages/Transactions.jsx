@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import {
   ArrowDownCircle, ArrowUpCircle, PenLine,
   Wallet, Smartphone, Banknote, CreditCard, Landmark,
-  Filter, Plus, Flag,
+  Filter, Plus, Flag, Upload,
 } from 'lucide-react';
 import {
   Card, PageHeader, DataTable, Modal, TVSelect, TVSwitch,
@@ -15,6 +15,8 @@ import { SearchInput } from '../components/SearchInput';
 import { cx } from '../lib/utils.js';
 import { formatINR } from '../lib/utils.js';
 import { useTransactionsPage } from '../hooks/pages/useTransactionsPage';
+import { TransactionUpload } from '../components/TransactionUpload';
+import { invalidatePageCache } from '../hooks/usePageCache';
 import { useTransactionsActions } from '../hooks/actions/useTransactionsActions';
 import { useToast } from '../context/ToastContext';
 import { usePermissions } from '../context/PermissionsContext';
@@ -97,6 +99,8 @@ export default function Transactions() {
   const { createTransaction, updateTransaction } = useTransactionsActions();
   const { hasPermission } = usePermissions();
   const canEdit = hasPermission('transactions', 'canUpdate');
+  const canCreate = hasPermission('transactions', 'canCreate');
+  const [uploadOpen, setUploadOpen] = useState(false);
   const [fix, setFix] = useState(null); // the flagged row being corrected
   const flaggedCount = summary?.flaggedCount ?? 0;
 
@@ -422,6 +426,13 @@ export default function Transactions() {
         {filterPopoverContent}
       </Popover>
 
+      {canCreate && (
+        <button className="btn-ghost flex items-center gap-1.5 px-3 py-1.5" style={{ fontSize: 13 }} onClick={() => setUploadOpen(true)}>
+          <Upload size={14} />
+          Bulk upload
+        </button>
+      )}
+
       <button
         className="btn-brand flex items-center gap-1.5 px-3 py-1.5"
         style={{ fontSize: 13 }}
@@ -614,6 +625,9 @@ export default function Transactions() {
           </div>
         )}
       </Modal>
+
+      <TransactionUpload open={uploadOpen} onClose={() => setUploadOpen(false)}
+        onDone={() => { invalidatePageCache('/api/pages/dashboard'); refetch(); }} />
 
       {/* 5 ── Add Transaction Modal */}
       <Modal
