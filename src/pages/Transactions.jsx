@@ -4,7 +4,7 @@ import React, { useState, useMemo } from 'react';
 import {
   ArrowDownCircle, ArrowUpCircle, PenLine,
   Wallet, Smartphone, Banknote, CreditCard, Landmark,
-  Filter, Plus,
+  Filter, Plus, Flag,
 } from 'lucide-react';
 import {
   Card, PageHeader, DataTable, Modal, TVSelect, TVSwitch,
@@ -13,10 +13,11 @@ import {
 import { SkeletonTable, ErrorBanner, EmptyState, LoadingButton } from '../components/states.tsx';
 import { SearchInput } from '../components/SearchInput';
 import { cx } from '../lib/utils.js';
-import { formatINR, relTime } from '../lib/utils.js';
+import { formatINR } from '../lib/utils.js';
 import { useTransactionsPage } from '../hooks/pages/useTransactionsPage';
 import { useTransactionsActions } from '../hooks/actions/useTransactionsActions';
 import { useToast } from '../context/ToastContext';
+import { usePermissions } from '../context/PermissionsContext';
 import { errMessage } from '../api/client.ts';
 
 // ── Category color map — keys match API txnTowards (underscore) ──
@@ -28,12 +29,18 @@ const CAT_COLOR = {
   'food':           { bg: '#FFFBEB', text: '#92400E', border: '#FDE68A' },
   'challan':        { bg: '#FFF1F2', text: '#9F1239', border: '#FECDD3' },
   'maintenance':    { bg: '#F8FAFC', text: '#475569', border: '#CBD5E1' },
+  'salary':         { bg: '#EEF2FF', text: '#3730A3', border: '#C7D2FE' },
+  'toll_tax':       { bg: '#FFF7ED', text: '#9A3412', border: '#FED7AA' },
+  'cash_transfer':  { bg: '#F1F5F9', text: '#334155', border: '#CBD5E1' },
+  'card_topup':     { bg: '#ECFEFF', text: '#155E75', border: '#A5F3FC' },
+  'other':          { bg: '#F8FAFC', text: '#475569', border: '#CBD5E1' },
 };
 const catText = (c) => CAT_COLOR[c]?.text || 'var(--accent-teal)';
 
 // ── All txnTowards values ──
 const TXN_TOWARDS_OPTIONS = [
   'fuel', 'driver_advance', 'extra_advance', 'incentives', 'food', 'challan', 'maintenance',
+  'salary', 'toll_tax', 'cash_transfer', 'card_topup', 'other',
 ];
 
 // ── Method config ──
@@ -87,7 +94,28 @@ export default function Transactions() {
     transactions, meta, summary, filterOptions, loading, error, filters, setFilters, refetch,
   } = useTransactionsPage();
 
-  const { createTransaction } = useTransactionsActions();
+  const { createTransaction, updateTransaction } = useTransactionsActions();
+  const { hasPermission } = usePermissions();
+  const canEdit = hasPermission('transactions', 'canUpdate');
+  const [fix, setFix] = useState(null); // the flagged row being corrected
+  const flaggedCount = summary?.flaggedCount ?? 0;
+
+  async function saveFix() {
+    const amount = Number(fix.amount);
+    if (!(amount > 0)) return toast.error('Enter the correct amount');
+    if (!fix.date) return toast.error('Enter the date');
+    setSubmitting(true);
+    try {
+      await updateTransaction(fix.id, { amount, description: fix.description, createdAt: `${fix.date}T06:30:00.000Z`, flagReason: null });
+      refetch();
+      toast.success('Fixed, and now counted in the totals');
+      setFix(null);
+    } catch (e) {
+      toast.error(errMessage(e, 'Could not save the correction'));
+    } finally {
+      setSubmitting(false);
+    }
+  }
 
   // ── Modal state ──
   const [addOpen, setAddOpen] = useState(false);
@@ -118,6 +146,28 @@ export default function Transactions() {
         >
           {row.transactionRef}
         </span>
+      ),
+    },
+    {
+      key: 'description',
+      header: 'Details',
+      render: (row) => (
+        <div style={{ fontSize: 12, maxWidth: 280 }}>
+          <div style={{ color: 'var(--text-primary)' }}>{row.description}</div>
+          <div style={{ color: 'var(--text-dim)', fontSize: 11 }}>{[row.transactionFrom?.account, row.transactionTo?.account].filter(Boolean).join(' → ')}</div>
+          {row.flagReason && (
+            <div className="flex items-start gap-1.5 mt-1" style={{ color: 'var(--danger)', fontSize: 11 }}>
+              <Flag size={12} style={{ marginTop: 2, flexShrink: 0 }} />
+              <span>{row.flagReason}</span>
+              {canEdit && (
+                <button type="button" className="btn-ghost px-1.5 py-0" style={{ fontSize: 11 }}
+                  onClick={() => setFix({ id: row.id, reason: row.flagReason, amount: Number(row.amount) || '', date: String(row.createdAt).slice(0, 10), description: row.description })}>
+                  Fix
+                </button>
+              )}
+            </div>
+          )}
+        </div>
       ),
     },
     {
@@ -213,7 +263,7 @@ export default function Transactions() {
       header: 'Date',
       width: 100,
       render: (row) => (
-        <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>{relTime(row.createdAt)}</span>
+        <span className="whitespace-nowrap" style={{ fontSize: 12, color: 'var(--text-dim)' }}>{new Date(row.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
       ),
     },
   ];
@@ -402,6 +452,18 @@ export default function Transactions() {
         placeholder="Search transactions…"
       />
 
+      {(flaggedCount > 0 || filters.flagged) && (
+        <div className="tv-card-flat flex items-center justify-between gap-3 flex-wrap" style={{ padding: '10px 14px', borderColor: 'var(--danger)' }}>
+          <span className="inline-flex items-center gap-2" style={{ fontSize: 13, color: 'var(--text-primary)' }}>
+            <Flag size={14} style={{ color: 'var(--danger)' }} />
+            {flaggedCount} {flaggedCount === 1 ? 'transaction needs' : 'transactions need'} fixing. They are left out of the totals until fixed.
+          </span>
+          <button type="button" className="btn-ghost px-3 py-1" style={{ fontSize: 12 }} onClick={() => setFilters({ flagged: filters.flagged ? undefined : 'true', page: 1 })}>
+            {filters.flagged ? 'Show all' : 'Show only these'}
+          </button>
+        </div>
+      )}
+
       {/* 2 ── Summary Bar (server-computed — no client-side recompute) */}
       <div className="grid grid-cols-2 gap-3" style={{ gridTemplateColumns: 'repeat(4, 1fr)' }}>
         {/* Total Debits */}
@@ -535,6 +597,23 @@ export default function Transactions() {
           />
         </div>
       )}
+
+      <Modal
+        open={!!fix}
+        onOpenChange={(o) => { if (!o) setFix(null); }}
+        title="Fix transaction"
+        width={460}
+        footer={<LoadingButton loading={submitting} className="btn-brand px-4 py-1.5" style={{ fontSize: 13 }} onClick={saveFix}>Save and clear flag</LoadingButton>}
+      >
+        {fix && (
+          <div className="flex flex-col gap-3">
+            <div style={{ fontSize: 12, color: 'var(--danger)' }}>{fix.reason}</div>
+            <div><label htmlFor="fix-amount" style={labelStyle}>Amount (₹)</label><input id="fix-amount" type="number" min="0" style={inputStyle} value={fix.amount} onChange={(e) => setFix({ ...fix, amount: e.target.value })} /></div>
+            <div><label htmlFor="fix-date" style={labelStyle}>Date</label><input id="fix-date" type="date" style={inputStyle} value={fix.date} onChange={(e) => setFix({ ...fix, date: e.target.value })} /></div>
+            <div><label htmlFor="fix-desc" style={labelStyle}>Details</label><input id="fix-desc" style={inputStyle} value={fix.description} onChange={(e) => setFix({ ...fix, description: e.target.value })} /></div>
+          </div>
+        )}
+      </Modal>
 
       {/* 5 ── Add Transaction Modal */}
       <Modal

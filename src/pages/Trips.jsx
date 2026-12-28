@@ -1684,6 +1684,7 @@ export default function Trips() {
       ) : (
         <DataTable
           dense
+          reorderKey="tv.trips.columns"
           columns={columns}
           data={trips}
           loading={loading}

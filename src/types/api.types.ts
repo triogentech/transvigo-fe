@@ -213,7 +213,7 @@ export interface CreateTripBody {
 
 // ── Transaction ──
 export type TransactionType = 'debit' | 'credit';
-export type TxnTowards = 'fuel' | 'driver_advance' | 'extra_advance' | 'incentives' | 'food' | 'challan' | 'maintenance';
+export type TxnTowards = 'fuel' | 'driver_advance' | 'extra_advance' | 'incentives' | 'food' | 'challan' | 'maintenance' | 'salary' | 'toll_tax' | 'cash_transfer' | 'card_topup' | 'other';
 export type TransactionStatus = 'pending' | 'success' | 'failed';
 export type PaymentMethod = 'wallet' | 'upi' | 'cash' | 'card' | 'netbanking' | 'bank_transfer';
 export interface Transaction {
@@ -227,6 +227,7 @@ export interface Transaction {
   createdAt: string; updatedAt: string;
 }
 export interface CreateTransactionBody {
+  flagReason?: string | null; createdAt?: string;
   type: TransactionType; txnTowards: TxnTowards;
   amount: number; description: string;
   transactionStatus?: TransactionStatus; method?: PaymentMethod;

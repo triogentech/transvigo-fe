@@ -1,7 +1,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { ChevronLeft, ChevronRight, Download } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Download } from 'lucide-react';
 import { errMessage } from '../api/client';
-import { getVendorPerformancePage, type VendorPerformancePage as Report, type VendorPerformanceRow } from '../api/pages.api';
+import { getVendorPerformancePage, type VendorPerformancePage as Report, type VendorPerformanceRow, type VendorPerformanceTrip } from '../api/pages.api';
 import { ErrorBanner } from '../components/states';
 import { SearchInput } from '../components/SearchInput';
 
@@ -62,6 +62,53 @@ function Split({ r }: { r: VendorPerformanceRow }) {
   );
 }
 
+const RESULT = {
+  delayed: { label: 'Delayed', color: 'var(--danger)' },
+  fast: { label: 'Fast', color: 'var(--success)' },
+  onTime: { label: 'On time', color: 'var(--accent-teal)' },
+  notJudged: { label: 'Not judged', color: 'var(--text-muted)' },
+  open: { label: 'Not closed yet', color: 'var(--text-muted)' },
+} as const;
+
+/** The vehicles behind one vendor's numbers, latest first by how late they were. */
+function VendorTrips({ trips }: { trips: VendorPerformanceTrip[] }) {
+  const [only, setOnly] = useState<VendorPerformanceTrip['result'] | 'all'>('all');
+  const kinds = (Object.keys(RESULT) as VendorPerformanceTrip['result'][]).filter((k) => trips.some((t) => t.result === k));
+  const shown = trips.filter((t) => only === 'all' || t.result === only);
+  return (
+    <div className="flex flex-col gap-2" style={{ fontSize: 12, cursor: 'default' }}>
+      <div className="flex gap-2 flex-wrap">
+        {(['all', ...kinds] as const).map((k) => (
+          <button key={k} type="button" aria-pressed={only === k} className="btn-ghost px-2 py-0.5" onClick={() => setOnly(k)}
+            style={{ fontSize: 12, fontWeight: only === k ? 700 : 400, borderColor: only === k ? 'var(--accent-teal)' : undefined }}>
+            {k === 'all' ? 'All' : RESULT[k].label} ({k === 'all' ? trips.length : trips.filter((t) => t.result === k).length})
+          </button>
+        ))}
+      </div>
+      <div style={{ maxHeight: 300, overflowY: 'auto' }}>
+        <table className="w-full border-collapse">
+          <thead>
+            <tr style={{ color: 'var(--text-dim)', textAlign: 'left' }}>
+              {['Vehicle', 'Trip', 'Result', 'Late by', 'Penalty'].map((h) => <th key={h} className="py-1 pr-4 font-medium">{h}</th>)}
+            </tr>
+          </thead>
+          <tbody>
+            {shown.map((t) => (
+              <tr key={t.tripId} style={{ borderTop: '1px solid var(--border)' }}>
+                <td className="py-1 pr-4 font-mono" style={{ fontWeight: 600 }}>{t.vehicleNumber ?? '—'}</td>
+                <td className="py-1 pr-4 font-mono">{t.tripNumber}</td>
+                <td className="py-1 pr-4" style={{ color: RESULT[t.result].color }}>{RESULT[t.result].label}</td>
+                <td className="py-1 pr-4 font-mono">{hm(t.delayMinutes)}</td>
+                <td className="py-1 pr-4 font-mono">{t.penalty ? inr(t.penalty) : '—'}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  );
+}
+
 function downloadCsv(report: Report): void {
   const head = ['Vendor', 'Vendor code', 'Departed', 'Closed', 'Fast', 'On time', 'Delayed', 'Not judged', 'On time or faster %', 'Average delay (min)', 'Penalty'];
   const lines = [head, ...report.rows.map((r) => [r.vendorName, r.vendorCode ?? '', r.departed, r.closed, r.fast, r.onTime, r.delayed, r.notJudged, r.onTimePct ?? '', r.avgDelayMinutes, r.penaltyAmount])]
@@ -79,6 +126,7 @@ export default function VendorPerformancePage() {
   const [error, setError] = useState<string | null>(null);
   const [q, setQ] = useState('');
   const [show, setShow] = useState<Show>('all');
+  const [open, setOpen] = useState<string | null>(null); // the vendor whose trips are shown
   const latest = useRef(0);
 
   const load = useCallback(async () => {
@@ -102,10 +150,15 @@ export default function VendorPerformancePage() {
   const rows = (report?.rows ?? []).filter((r) => passes(r, show) && (!needle || r.vendorName.toLowerCase().includes(needle) || (r.vendorCode ?? '').toLowerCase().includes(needle)));
   const narrowed = Boolean(needle) || show !== 'all';
   const mono = (v: React.ReactNode) => <span className="font-mono">{v}</span>;
+  const keyOf = (r: VendorPerformanceRow) => r.vendorId ?? 'none';
+  const toggle = (r: VendorPerformanceRow) => setOpen((o) => (o === keyOf(r) ? null : keyOf(r)));
 
   const columns = [
     { key: 'vendor', header: 'Vendor', render: (r: VendorPerformanceRow) => (
-      <span><span style={{ fontWeight: 500, color: r.vendorId ? 'var(--text-primary)' : 'var(--text-muted)' }}>{r.vendorName}</span>{r.vendorCode ? <span className="font-mono" style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.vendorCode}</span> : null}</span>
+      <button type="button" aria-expanded={open === keyOf(r)} onClick={(e) => { e.stopPropagation(); toggle(r); }} className="inline-flex items-center gap-1" style={{ background: 'none', border: 0, padding: 0, font: 'inherit', cursor: 'pointer', textAlign: 'left' }}>
+        {open === keyOf(r) ? <ChevronDown size={14} /> : <ChevronRight size={14} />}
+        <span><span style={{ fontWeight: 500, color: r.vendorId ? 'var(--text-primary)' : 'var(--text-muted)' }}>{r.vendorName}</span>{r.vendorCode ? <span className="font-mono" style={{ color: 'var(--text-dim)', fontSize: 11 }}> · {r.vendorCode}</span> : null}</span>
+      </button>
     ) },
     { key: 'departed', header: 'Departed', align: 'right', render: (r: VendorPerformanceRow) => mono(r.departed) },
     { key: 'closed', header: 'Closed', align: 'right', render: (r: VendorPerformanceRow) => <span className="font-mono" style={{ fontWeight: 600 }}>{r.closed}</span> },
@@ -163,7 +216,8 @@ export default function VendorPerformancePage() {
         {narrowed && report && <span style={{ fontSize: 12, color: 'var(--text-dim)' }}>Showing {rows.length} of {report.rows.length} vendors</span>}
       </div>
 
-      <DataTable columns={columns} data={rows} loading={loading} emptyLabel={narrowed ? 'No vendors match these filters.' : `No trips departed or closed in ${monthName(month)}.`} paginate={false} />
+      <DataTable columns={columns} data={rows} loading={loading} onRowClick={toggle}
+        renderExpanded={(r: VendorPerformanceRow) => (open === keyOf(r) ? <VendorTrips key={`${keyOf(r)}-${month}`} trips={r.trips ?? []} /> : null)} emptyLabel={narrowed ? 'No vendors match these filters.' : `No trips departed or closed in ${monthName(month)}.`} paginate={false} />
 
       <div style={{ fontSize: 12, color: 'var(--text-dim)', maxWidth: 760 }}>
         How a closed trip is judged: time taken = closing time − dispatch time (planned start when there is no dispatch time) − halt at touching points, against its TAT.

@@ -65,7 +65,14 @@ export interface TripsPageParams {
   /** Column filters (combine with each other, the tabs and the search). */
   tripNumber?: string; vehicleNumber?: string; startFrom?: string; startTo?: string; endFrom?: string; endTo?: string;
 }
+export interface VendorPerformanceTrip {
+  tripId: string; tripNumber: string; vehicleNumber: string | null;
+  result: 'delayed' | 'fast' | 'onTime' | 'notJudged' | 'open';
+  departed: boolean; delayMinutes: number; penalty: number;
+}
+
 export interface VendorPerformanceRow {
+  trips?: VendorPerformanceTrip[];
   vendorId: string | null; vendorName: string; vendorCode: string | null;
   departed: number; closed: number; fast: number; onTime: number; delayed: number; notJudged: number;
   onTimePct: number | null; avgDelayMinutes: number; penaltyAmount: number;
@@ -73,7 +80,7 @@ export interface VendorPerformanceRow {
 export interface VendorPerformancePage {
   month: string; from: string; to: string; fastMarginMinutes: number;
   rows: VendorPerformanceRow[];
-  totals: Omit<VendorPerformanceRow, 'vendorId' | 'vendorName' | 'vendorCode'>;
+  totals: Omit<VendorPerformanceRow, 'vendorId' | 'vendorName' | 'vendorCode' | 'trips'>;
 }
 export const getVendorPerformancePage = (month: string) => get<VendorPerformancePage>('/api/pages/vendor-performance', { month });
 
