@@ -65,6 +65,7 @@ function moduleName(slug) {
     drivers: 'Drivers',
     staff: 'Staff',
     transactions: 'Transactions',
+    funds: 'Fund Account',
     'toll-logs': 'Toll Logs',
     'fuel-stations': 'Fuel station vendors',
     'fuel-logs': 'Fuel Logs',

@@ -47,6 +47,7 @@ const NAV = [
   ]},
   { group: 'FINANCE', items: [
     { label: 'Transactions', icon: CreditCard, to: '/transactions', permission: 'transactions' },
+    { label: 'Fund Account', icon: Wallet, to: '/fund-account', permission: 'funds' },
     { label: 'Toll Logs',    icon: Landmark,   to: '/toll-logs',    permission: 'toll-logs' },
     { label: 'Payment Tally', icon: Wallet, to: '/payment-tally', permission: 'trip-bills' },
     { label: 'Invoices',     icon: ReceiptText, to: '/invoices',    permission: 'invoices' },
@@ -77,7 +78,8 @@ function Sidebar() {
       items: g.items.filter((it) => {
         if (it.adminOnly) return isAdmin;
         if (it.permission) return hasPermission(it.permission, 'canRead');
-        return true; // Dashboard, Live Map — always visible
+        // Dashboard and Live Map are for everyone but the cashier, who has only the fund account
+        return hasPermission('trips', 'canRead') || hasPermission('transactions', 'canRead') || hasPermission('vehicles', 'canRead');
       }),
     }))
     .filter((g) => g.items.length > 0);

@@ -18,7 +18,7 @@ const NONE = crud(false, false, false, false);
 
 const ALL_MODULES: ModuleSlug[] = [
   'trips', 'vehicles', 'drivers', 'staff', 'load-providers', 'transactions',
-  'fuel-stations', 'fuel-logs', 'garages', 'garage-logs', 'tyre-logs',
+  'funds', 'fuel-stations', 'fuel-logs', 'garages', 'garage-logs', 'tyre-logs',
   'toll-logs', 'activity-logs', 'cities', 'users',
   // Operations & Maintenance System
   'tickets', 'job-cards', 'spare-parts', 'spare-vendors', 'spare-inventory',
@@ -40,6 +40,7 @@ function build(partial: Partial<Record<ModuleSlug, Bits>>): Record<ModuleSlug, B
 }
 
 export const DEFAULT_PERMISSIONS: Record<string, Record<ModuleSlug, Bits>> = {
+  Cashier: build({ funds: CR }),
   Admin: build(Object.fromEntries(ALL_MODULES.map((m) => [m, FULL])) as Record<ModuleSlug, Bits>),
   Staff: build({
     trips: R,

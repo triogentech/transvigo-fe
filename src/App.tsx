@@ -30,7 +30,9 @@ import OnboardingRequestsPage from './pages/god/OnboardingRequestsPage';
 import PlatformAuditPage from './pages/god/PlatformAuditPage';
 import AppVersionPage from './pages/god/AppVersionPage';
 
+import { useAuth } from './context/AuthContext';
 import Dashboard from './pages/Dashboard.jsx';
+import FundAccountPage from './pages/FundAccountPage';
 import Trips from './pages/Trips.jsx';
 import Vehicles from './pages/Vehicles.jsx';
 import Drivers from './pages/Drivers.jsx';
@@ -54,6 +56,12 @@ import LoadProvidersPage from './pages/LoadProvidersPage';
 import VendorsPage from './pages/VendorsPage';
 import TeamPage from './pages/TeamPage';
 
+/** A cashier has only the fund account, so it is their home page. */
+function Home() {
+  const { user } = useAuth();
+  return user?.roleName === 'Cashier' ? <Navigate to="/fund-account" replace /> : <Dashboard />;
+}
+
 export default function App() {
   return (
     <AuthProvider>
@@ -67,7 +75,8 @@ export default function App() {
               <Route path="/change-password" element={<RequireAuth><ChangePasswordPage /></RequireAuth>} />
 
               <Route element={<RequireAuth><Layout /></RequireAuth>}>
-                <Route index element={<Dashboard />} />
+                <Route index element={<Home />} />
+                <Route path="fund-account" element={<RequirePermission module="funds" action="canRead"><FundAccountPage /></RequirePermission>} />
                 <Route path="trips" element={<RequirePermission module="trips" action="canRead"><Trips /></RequirePermission>} />
                 <Route path="tickets" element={<RequirePermission module="tickets" action="canRead"><TicketsPage /></RequirePermission>} />
                 <Route path="job-cards" element={<RequirePermission module="job-cards" action="canRead"><JobCardsPage /></RequirePermission>} />

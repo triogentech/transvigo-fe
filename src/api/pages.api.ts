@@ -108,7 +108,7 @@ export const getDriverDetailPage = (id: string) =>
   get<{ driver: Driver; user: { id: string; email: string } | null; recentTrips: TripListItem[]; tripStats: { totalTrips: number; completedTrips: number; totalFreightHandled: number; avgFreightPerTrip: number } }>(`/api/pages/drivers/${id}`);
 
 export const getTransactionsPage = (params?: Record<string, unknown>) =>
-  get<{ transactions: Array<Transaction & { trip: { id: string; tripNumber: string; startPoint: string; endPoint: string } | null }>; meta: PageMeta; summary: { totalDebits: number; totalCredits: number; netFlow: number; manualCount: number; byCategory: Array<{ txnTowards: TxnTowards; total: number; count: number }> }; filters: { trips: SelectOption[] } }>('/api/pages/transactions', params);
+  get<{ transactions: Array<Transaction & { trip: { id: string; tripNumber: string; startPoint: string; endPoint: string } | null }>; meta: PageMeta; summary: { totalDebits: number; totalCredits: number; netFlow: number; manualCount: number; byCategory: Array<{ txnTowards: TxnTowards; total: number; count: number }> }; filters: { trips: SelectOption[]; from?: SelectOption[]; to?: SelectOption[]; users?: SelectOption[]; drivers?: string[] } }>('/api/pages/transactions', params);
 
 export interface VendorBillRow {
   id: string; invoiceNumber: string; refNumber: string;
