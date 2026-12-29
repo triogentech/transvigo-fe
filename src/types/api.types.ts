@@ -4,7 +4,7 @@
 export interface LoginRequest { email: string; password: string; orgSlug?: string }
 export interface AuthUser {
   id: string; email: string; username: string;
-  roleId: string; roleName: 'Admin' | 'Staff' | 'Operations' | 'Driver';
+  roleId: string; roleName: 'Admin' | 'Staff' | 'Operations' | 'Driver' | 'Cashier';
   orgId: string; orgName?: string; mustChangePwd: boolean;
 }
 export interface LoginResponse {
@@ -63,7 +63,7 @@ export type ModuleSlug =
   // Operations & Maintenance System
   | 'tickets' | 'job-cards' | 'spare-parts' | 'spare-vendors'
   | 'spare-inventory' | 'service-schedules' | 'tyre-management' | 'invoices'
-  | 'trip-bills';
+  | 'trip-bills' | 'funds';
 export type PermissionAction = 'canCreate' | 'canRead' | 'canUpdate' | 'canDelete';
 
 export interface OrgUser {
@@ -224,6 +224,7 @@ export interface Transaction {
   method?: PaymentMethod;
   transactionFrom: Record<string, unknown>; transactionTo: Record<string, unknown>;
   isTxnAddedManually: boolean; trip?: Trip;
+  accountId?: string | null; cancelledAt?: string | null; cancelReason?: string | null;
   createdAt: string; updatedAt: string;
 }
 export interface CreateTransactionBody {

@@ -2,20 +2,21 @@
 // ── SECTION: Transactions Page ──
 import React, { useState, useMemo } from 'react';
 import {
-  ArrowDownCircle, ArrowUpCircle, PenLine,
-  Wallet, Smartphone, Banknote, CreditCard, Landmark,
+  PenLine,
   Filter, Plus, Flag, Upload,
 } from 'lucide-react';
 import {
-  Card, PageHeader, DataTable, Modal, TVSelect, TVSwitch,
-  Popover, Pill, StatusBadge,
+  Card, PageHeader, DataTable, Modal, TVSelect,
+  Popover, Pill,
 } from '../components/ui.jsx';
-import { SkeletonTable, ErrorBanner, EmptyState, LoadingButton } from '../components/states.tsx';
+import { ErrorBanner, LoadingButton } from '../components/states.tsx';
 import { SearchInput } from '../components/SearchInput';
+import { ColumnFilter, ActiveFilters, rangeLabel } from '../components/ColumnFilter';
 import { cx } from '../lib/utils.js';
 import { formatINR } from '../lib/utils.js';
 import { useTransactionsPage } from '../hooks/pages/useTransactionsPage';
 import { TransactionUpload } from '../components/TransactionUpload';
+import { TransactionAdd } from '../components/TransactionAdd';
 import { invalidatePageCache } from '../hooks/usePageCache';
 import { useTransactionsActions } from '../hooks/actions/useTransactionsActions';
 import { useToast } from '../context/ToastContext';
@@ -37,7 +38,6 @@ const CAT_COLOR = {
   'card_topup':     { bg: '#ECFEFF', text: '#155E75', border: '#A5F3FC' },
   'other':          { bg: '#F8FAFC', text: '#475569', border: '#CBD5E1' },
 };
-const catText = (c) => CAT_COLOR[c]?.text || 'var(--accent-teal)';
 
 // ── All txnTowards values ──
 const TXN_TOWARDS_OPTIONS = [
@@ -45,15 +45,8 @@ const TXN_TOWARDS_OPTIONS = [
   'salary', 'toll_tax', 'cash_transfer', 'card_topup', 'other',
 ];
 
-// ── Method config ──
-const METHOD_CONFIG = {
-  upi:           { Icon: Smartphone,  label: 'UPI' },
-  cash:          { Icon: Banknote,    label: 'Cash' },
-  card:          { Icon: CreditCard,  label: 'Card' },
-  bank_transfer: { Icon: Landmark,    label: 'Bank Transfer' },
-  wallet:        { Icon: Wallet,      label: 'Wallet' },
-  netbanking:    { Icon: Landmark,    label: 'Netbanking' },
-};
+// The calendar day in India, as YYYY-MM-DD.
+const istDay = (v) => new Date(new Date(v).getTime() + 330 * 60_000).toISOString().slice(0, 10);
 
 // ── Input style helper ──
 const inputStyle = {
@@ -76,19 +69,6 @@ const labelStyle = {
   display: 'block',
 };
 
-// ── Default form state ──
-const DEFAULT_FORM = {
-  type: 'debit',
-  txnTowards: '',
-  amount: '',
-  description: '',
-  method: 'upi',
-  tripId: '',
-  transactionFrom: '',
-  transactionTo: '',
-  isTxnAddedManually: true,
-};
-
 export default function Transactions() {
   const toast = useToast();
 
@@ -96,7 +76,7 @@ export default function Transactions() {
     transactions, meta, summary, filterOptions, loading, error, filters, setFilters, refetch,
   } = useTransactionsPage();
 
-  const { createTransaction, updateTransaction } = useTransactionsActions();
+  const { updateTransaction } = useTransactionsActions();
   const { hasPermission } = usePermissions();
   const canEdit = hasPermission('transactions', 'canUpdate');
   const canCreate = hasPermission('transactions', 'canCreate');
@@ -106,16 +86,27 @@ export default function Transactions() {
 
   async function saveFix() {
     const amount = Number(fix.amount);
-    if (!(amount > 0)) return toast.error('Enter the correct amount');
+    if (!(amount > 0)) return toast.error('Enter the amount');
     if (!fix.date) return toast.error('Enter the date');
+    if (!fix.description.trim()) return toast.error('Enter the details');
     setSubmitting(true);
     try {
-      await updateTransaction(fix.id, { amount, description: fix.description, createdAt: `${fix.date}T06:30:00.000Z`, flagReason: null });
+      await updateTransaction(fix.id, {
+        amount,
+        description: fix.description.trim(),
+        txnTowards: fix.txnTowards,
+        transactionFrom: { ...fix.fromObj, account: fix.from.trim() },
+        transactionTo: { ...fix.toObj, account: fix.to.trim() },
+        tripId: fix.tripId || null,
+        // an unchanged date keeps its original time
+        ...(fix.date !== fix.wasDate ? { createdAt: `${fix.date}T12:00:00+05:30` } : {}),
+        flagReason: null,
+      });
       refetch();
-      toast.success('Fixed, and now counted in the totals');
+      toast.success(fix.reason ? 'Fixed, and now counted in the totals' : 'Transaction updated');
       setFix(null);
     } catch (e) {
-      toast.error(errMessage(e, 'Could not save the correction'));
+      toast.error(errMessage(e, 'Could not save the changes'));
     } finally {
       setSubmitting(false);
     }
@@ -123,7 +114,6 @@ export default function Transactions() {
 
   // ── Modal state ──
   const [addOpen, setAddOpen] = useState(false);
-  const [form, setForm] = useState(DEFAULT_FORM);
   const [submitting, setSubmitting] = useState(false);
   const [search, setSearch] = useState('');
 
@@ -134,50 +124,80 @@ export default function Transactions() {
   const manualCount = summary?.manualCount  ?? 0;
 
   // ── Active filter indicator ──
-  const hasFilters = !!(filters.type || filters.txnTowards || filters.transactionStatus || filters.tripId);
+  const hasFilters = !!(filters.type || filters.transactionStatus);
+
+  // ── Column filters (same funnel-in-the-header as Trips) ──
+  const patch = (o) => setFilters({ ...o, page: 1 });
+  const columnFilter = (key, label, type = 'text', options) => (
+    <ColumnFilter label={label} type={type} options={options} value={filters[key] === undefined ? '' : String(filters[key])} onChange={(v) => patch({ [key]: v || undefined })} />
+  );
+  const day = filters.dateFrom ? String(filters.dateFrom).slice(0, 10) : '';
+  const setDay = (d) => patch({ dateFrom: d ? `${d}T00:00:00+05:30` : undefined, dateTo: d ? `${d}T23:59:59+05:30` : undefined });
+  const users = filterOptions?.users ?? [];
+  const categories = TXN_TOWARDS_OPTIONS.map((c) => ({ value: c, label: c.replace(/_/g, ' ') }));
+  const person = (u) => <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{u?.username ?? '—'}</span>;
+  const account = (v) => <span style={{ fontSize: 12, color: 'var(--text-primary)' }}>{v || '—'}</span>;
+
+  const openEdit = (row) => setFix({
+    id: row.id, reason: row.flagReason, amount: Number(row.amount) || '', date: istDay(row.createdAt), wasDate: istDay(row.createdAt),
+    description: row.description, from: row.transactionFrom?.account ?? '', to: row.transactionTo?.account ?? '',
+    fromObj: row.transactionFrom ?? {}, toObj: row.transactionTo ?? {}, txnTowards: row.txnTowards, tripId: row.tripId ?? '', trip: row.trip,
+  });
 
   // ── Table columns ──
   const columns = [
     {
-      key: 'transactionRef',
-      header: 'TXN ID',
-      width: 120,
+      key: 'createdAt',
+      header: 'Date',
+      filter: <ColumnFilter label="Date" type="date" value={day} onChange={setDay} />,
       render: (row) => (
-        <span
-          className="font-mono truncate block"
-          style={{ fontSize: 10, color: 'var(--text-dim)', maxWidth: 110 }}
-          title={row.transactionRef}
-        >
-          {row.transactionRef}
-        </span>
+        <span className="whitespace-nowrap" style={{ fontSize: 12, color: 'var(--text-muted)' }}>{new Date(row.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
       ),
     },
     {
       key: 'description',
       header: 'Details',
+      filter: columnFilter('details', 'Details'),
       render: (row) => (
         <div style={{ fontSize: 12, maxWidth: 280 }}>
           <div style={{ color: 'var(--text-primary)' }}>{row.description}</div>
-          <div style={{ color: 'var(--text-dim)', fontSize: 11 }}>{[row.transactionFrom?.account, row.transactionTo?.account].filter(Boolean).join(' → ')}</div>
+          {row.cancelledAt && <div style={{ color: 'var(--danger)', fontSize: 11 }}>Cancelled: {row.cancelReason}</div>}
           {row.flagReason && (
             <div className="flex items-start gap-1.5 mt-1" style={{ color: 'var(--danger)', fontSize: 11 }}>
               <Flag size={12} style={{ marginTop: 2, flexShrink: 0 }} />
-              <span>{row.flagReason}</span>
-              {canEdit && (
-                <button type="button" className="btn-ghost px-1.5 py-0" style={{ fontSize: 11 }}
-                  onClick={() => setFix({ id: row.id, reason: row.flagReason, amount: Number(row.amount) || '', date: String(row.createdAt).slice(0, 10), description: row.description })}>
-                  Fix
-                </button>
-              )}
+              <span>Needs fix: {row.flagReason}</span>
             </div>
           )}
         </div>
       ),
     },
     {
+      key: 'amount',
+      header: 'Amount',
+      align: 'right',
+      filter: columnFilter('amount', 'Amount'),
+      render: (row) => (
+        <span className="font-mono whitespace-nowrap" style={{ fontSize: 12, color: row.type === 'debit' ? 'var(--danger)' : 'var(--success)' }}>
+          {row.type === 'debit' ? '-' : '+'}{formatINR(row.amount)}
+        </span>
+      ),
+    },
+    { key: 'from', header: 'Transferred By', filter: columnFilter('from', 'Transferred By', 'select', filterOptions?.from ?? []), render: (row) => account(row.transactionFrom?.account) },
+    { key: 'to', header: 'Transferred To', filter: columnFilter('to', 'Transferred To', 'select', filterOptions?.to ?? []), render: (row) => account(row.transactionTo?.account) },
+    {
+      key: 'txnTowards',
+      header: 'Category',
+      filter: columnFilter('txnTowards', 'Category', 'select', categories),
+      render: (row) => (
+        <Pill {...(CAT_COLOR[row.txnTowards] || {})}>
+          {row.txnTowards?.replace(/_/g, ' ') || '—'}
+        </Pill>
+      ),
+    },
+    {
       key: 'tripId',
-      header: 'Trip #',
-      width: 160,
+      header: 'Linked to Trip',
+      filter: columnFilter('tripId', 'Linked to Trip', 'select', filterOptions?.trips ?? []),
       render: (row) => row.tripId ? (
         <span className="font-mono" style={{ fontSize: 11, color: 'var(--teal)' }}>
           {row.trip?.tripNumber || row.tripId.slice(0, 8) + '…'}
@@ -186,136 +206,37 @@ export default function Transactions() {
         <span style={{ color: 'var(--text-dim)', fontSize: 12 }}>—</span>
       ),
     },
-    {
-      key: 'type',
-      header: 'Type',
-      width: 90,
-      render: (row) =>
-        row.type === 'debit' ? (
-          <span className="inline-flex items-center gap-1" style={{ color: 'var(--danger)' }}>
-            <ArrowDownCircle size={13} />
-            <span style={{ fontSize: 11, fontFamily: 'var(--font-body)' }}>Debit</span>
-          </span>
-        ) : (
-          <span className="inline-flex items-center gap-1" style={{ color: 'var(--success)' }}>
-            <ArrowUpCircle size={13} />
-            <span style={{ fontSize: 11, fontFamily: 'var(--font-body)' }}>Credit</span>
-          </span>
-        ),
-    },
-    {
-      key: 'txnTowards',
-      header: 'Category',
-      width: 140,
-      render: (row) => (
-        <Pill {...(CAT_COLOR[row.txnTowards] || {})}>
-          {row.txnTowards?.replace(/_/g, ' ') || '—'}
-        </Pill>
+    ...(canEdit ? [{
+      key: 'edit',
+      header: 'Edit Entry',
+      render: (row) => row.accountId ? (
+        <a href="/fund-account" style={{ fontSize: 11, color: 'var(--text-dim)' }}>Fund account</a>
+      ) : (
+        <button type="button" className="btn-ghost px-2 py-1 inline-flex items-center gap-1" style={{ fontSize: 11, ...(row.flagReason ? { color: 'var(--danger)' } : {}) }} onClick={() => openEdit(row)}>
+          <PenLine size={12} /> {row.flagReason ? 'Fix' : 'Edit'}
+        </button>
       ),
-    },
-    {
-      key: 'amount',
-      header: 'Amount',
-      width: 120,
-      align: 'right',
-      render: (row) => (
-        <span
-          className="font-mono"
-          style={{
-            fontSize: 12,
-            color: row.type === 'debit' ? 'var(--danger)' : 'var(--success)',
-          }}
-        >
-          {row.type === 'debit' ? '-' : '+'}{formatINR(row.amount)}
-        </span>
-      ),
-    },
-    {
-      key: 'method',
-      header: 'Method',
-      width: 130,
-      render: (row) => {
-        const cfg = METHOD_CONFIG[row.method] || { Icon: Wallet, label: row.method || '—' };
-        return (
-          <span className="inline-flex items-center gap-1.5" style={{ color: 'var(--text-muted)', fontSize: 12 }}>
-            <cfg.Icon size={13} style={{ color: 'var(--text-dim)' }} />
-            {cfg.label}
-          </span>
-        );
-      },
-    },
-    {
-      key: 'transactionStatus',
-      header: 'Status',
-      width: 90,
-      render: (row) => <StatusBadge status={row.transactionStatus} />,
-    },
-    {
-      key: 'isTxnAddedManually',
-      header: 'Manual',
-      width: 60,
-      align: 'center',
-      render: (row) =>
-        row.isTxnAddedManually ? (
-          <PenLine size={14} style={{ color: 'var(--teal)' }} />
-        ) : (
-          <span style={{ color: 'var(--text-dim)' }}>—</span>
-        ),
-    },
-    {
-      key: 'createdAt',
-      header: 'Date',
-      width: 100,
-      render: (row) => (
-        <span className="whitespace-nowrap" style={{ fontSize: 12, color: 'var(--text-dim)' }}>{new Date(row.createdAt).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' })}</span>
-      ),
-    },
+    }] : []),
+    { key: 'createdBy', header: 'Created By', filter: columnFilter('createdBy', 'Created By', 'select', users), render: (row) => person(row.createdByUser) },
+    { key: 'updatedBy', header: 'Updated By', filter: columnFilter('updatedBy', 'Updated By', 'select', users), render: (row) => person(row.updatedByUser) },
   ];
 
-  // ── Trip options for modal — sourced from filterOptions.trips ──
-  const tripOptions = useMemo(() => [
-    { value: '', label: 'No trip linked' },
-    ...(filterOptions?.trips ?? []).map((t) => ({
-      value: t.value,
-      label: t.label,
-    })),
-  ], [filterOptions]);
-
-  // ── Form field updater ──
-  const setField = (key) => (val) => setForm((f) => ({ ...f, [key]: val }));
-
-  // ── Save handler ──
-  async function handleSave() {
-    setSubmitting(true);
-    try {
-      let fromObj = {};
-      let toObj = {};
-      try { fromObj = JSON.parse(form.transactionFrom); } catch (_) { fromObj = {}; }
-      try { toObj = JSON.parse(form.transactionTo); } catch (_) { toObj = {}; }
-
-      const body = {
-        type: form.type,
-        txnTowards: form.txnTowards,
-        amount: Number(form.amount),
-        description: form.description,
-        method: form.method || undefined,
-        transactionFrom: fromObj,
-        transactionTo: toObj,
-        isTxnAddedManually: form.isTxnAddedManually,
-        tripId: form.tripId || undefined,
-        currency: 'INR',
-      };
-      await createTransaction(body);
-      refetch();
-      toast.success('Transaction added');
-      setAddOpen(false);
-      setForm(DEFAULT_FORM);
-    } catch (e) {
-      toast.error(errMessage(e, 'Failed to save transaction'));
-    } finally {
-      setSubmitting(false);
-    }
-  }
+  const labelOf = (list, v) => list.find((o) => o.value === v)?.label ?? v;
+  const chip = (key, label, value) => (filters[key] !== undefined ? [{ key, label, value: value ?? String(filters[key]), onRemove: () => patch({ [key]: undefined }) }] : []);
+  const chips = [
+    ...(day ? [{ key: 'day', label: 'Date', value: rangeLabel({ from: day, to: day }), onRemove: () => setDay('') }] : []),
+    ...chip('details', 'Details'),
+    ...chip('amount', 'Amount'),
+    ...chip('from', 'By'),
+    ...chip('to', 'To'),
+    ...chip('txnTowards', 'Category', filters.txnTowards?.replace(/_/g, ' ')),
+    ...chip('tripId', 'Trip', labelOf(filterOptions?.trips ?? [], filters.tripId)),
+    ...chip('createdBy', 'Created by', labelOf(users, filters.createdBy)),
+    ...chip('updatedBy', 'Updated by', labelOf(users, filters.updatedBy)),
+    ...chip('type', 'Type'),
+    ...chip('transactionStatus', 'Status'),
+  ];
+  const clearAll = () => patch(Object.fromEntries(['dateFrom', 'dateTo', 'details', 'amount', 'from', 'to', 'txnTowards', 'tripId', 'createdBy', 'updatedBy', 'type', 'transactionStatus'].map((k) => [k, undefined])));
 
   // ── Filter popover content ──
   const filterPopoverContent = (
@@ -339,23 +260,6 @@ export default function Transactions() {
       </div>
 
       <div>
-        <label style={labelStyle}>Category</label>
-        <TVSelect
-          value={filters.txnTowards || 'all'}
-          onValueChange={(v) => setFilters({ txnTowards: v === 'all' ? undefined : v, page: 1 })}
-          options={[
-            { value: 'all', label: 'All Categories' },
-            ...TXN_TOWARDS_OPTIONS.map((c) => ({
-              value: c,
-              label: c.replace(/_/g, ' '),
-              dot: catText(c),
-            })),
-          ]}
-          className="w-full"
-        />
-      </div>
-
-      <div>
         <label style={labelStyle}>Status</label>
         <TVSelect
           value={filters.transactionStatus || 'all'}
@@ -370,24 +274,11 @@ export default function Transactions() {
         />
       </div>
 
-      <div>
-        <label style={labelStyle}>Trip</label>
-        <TVSelect
-          value={filters.tripId || 'all'}
-          onValueChange={(v) => setFilters({ tripId: v === 'all' ? undefined : v, page: 1 })}
-          options={[
-            { value: 'all', label: 'All Trips' },
-            ...(filterOptions?.trips ?? []).map((t) => ({ value: t.value, label: t.label })),
-          ]}
-          className="w-full"
-        />
-      </div>
-
       <div className="flex gap-2 justify-end pt-1">
         <button
           className="btn-ghost px-3 py-1.5"
           style={{ fontSize: 12 }}
-          onClick={() => setFilters({ page: 1, pageSize: filters.pageSize ?? 10, type: undefined, txnTowards: undefined, transactionStatus: undefined, tripId: undefined })}
+          onClick={() => patch({ type: undefined, transactionStatus: undefined })}
         >
           Reset
         </button>
@@ -433,14 +324,16 @@ export default function Transactions() {
         </button>
       )}
 
-      <button
-        className="btn-brand flex items-center gap-1.5 px-3 py-1.5"
-        style={{ fontSize: 13 }}
-        onClick={() => setAddOpen(true)}
-      >
-        <Plus size={14} />
-        Add Transaction
-      </button>
+      {canCreate && (
+        <button
+          className="btn-brand flex items-center gap-1.5 px-3 py-1.5"
+          style={{ fontSize: 13 }}
+          onClick={() => setAddOpen(true)}
+        >
+          <Plus size={14} />
+          Add Transaction
+        </button>
+      )}
     </>
   );
 
@@ -536,46 +429,17 @@ export default function Transactions() {
       </div>
 
       {/* 3 ── Active filter chips */}
-      {hasFilters && (
-        <div className="flex items-center gap-2 flex-wrap" style={{ fontSize: 12 }}>
-          <span style={{ color: 'var(--text-dim)' }}>Active filters:</span>
-          {filters.type && (
-            <Pill color="var(--teal)">{filters.type}</Pill>
-          )}
-          {filters.txnTowards && (
-            <Pill {...(CAT_COLOR[filters.txnTowards] || {})}>{filters.txnTowards.replace(/_/g, ' ')}</Pill>
-          )}
-          {filters.transactionStatus && (
-            <Pill color={filters.transactionStatus === 'success' ? 'var(--success)' : filters.transactionStatus === 'failed' ? 'var(--danger)' : 'var(--warning)'}>
-              {filters.transactionStatus}
-            </Pill>
-          )}
-          {filters.tripId && (
-            <Pill color="var(--teal)">Trip filtered</Pill>
-          )}
-          <button
-            style={{ color: 'var(--text-dim)', fontSize: 11, textDecoration: 'underline', background: 'none', border: 'none', cursor: 'pointer', padding: 0 }}
-            onClick={() => setFilters({ page: 1, pageSize: filters.pageSize ?? 10, type: undefined, txnTowards: undefined, transactionStatus: undefined, tripId: undefined })}
-          >
-            Clear all
-          </button>
-        </div>
-      )}
+      <ActiveFilters chips={chips} onClearAll={clearAll} />
 
-      {/* 4 ── Transactions DataTable */}
-      {loading ? (
-        <SkeletonTable rows={8} cols={columns.length} />
-      ) : transactions.length === 0 && !error ? (
-        <EmptyState title="No transactions found" description="Add a transaction or adjust your filters." />
-      ) : (
-        <DataTable
-          columns={columns}
-          data={transactions}
-          pageSize={filters.pageSize ?? 10}
-          paginate={false}
-          emptyLabel="No transactions found"
-        />
-      )}
+      {/* 4 ── Transactions DataTable (kept on screen while loading or empty, so the column filters stay usable) */}
+      <DataTable
+        columns={columns}
+        data={transactions}
+        loading={loading}
+        pageSize={filters.pageSize ?? 10}
+        paginate={false}
+        emptyLabel={chips.length || filters.search || filters.flagged ? 'No transactions match these filters' : 'No transactions found'}
+      />
 
       {/* Pagination */}
       {!loading && meta && meta.totalPages > 1 && (
@@ -612,16 +476,21 @@ export default function Transactions() {
       <Modal
         open={!!fix}
         onOpenChange={(o) => { if (!o) setFix(null); }}
-        title="Fix transaction"
+        title={fix?.reason ? 'Fix transaction' : 'Edit transaction'}
         width={460}
-        footer={<LoadingButton loading={submitting} className="btn-brand px-4 py-1.5" style={{ fontSize: 13 }} onClick={saveFix}>Save and clear flag</LoadingButton>}
+        footer={<LoadingButton loading={submitting} className="btn-brand px-4 py-1.5" style={{ fontSize: 13 }} onClick={saveFix}>{fix?.reason ? 'Save and clear flag' : 'Save'}</LoadingButton>}
       >
         {fix && (
           <div className="flex flex-col gap-3">
-            <div style={{ fontSize: 12, color: 'var(--danger)' }}>{fix.reason}</div>
+            {fix.reason && <div style={{ fontSize: 12, color: 'var(--danger)' }}>{fix.reason}</div>}
             <div><label htmlFor="fix-amount" style={labelStyle}>Amount (₹)</label><input id="fix-amount" type="number" min="0" style={inputStyle} value={fix.amount} onChange={(e) => setFix({ ...fix, amount: e.target.value })} /></div>
             <div><label htmlFor="fix-date" style={labelStyle}>Date</label><input id="fix-date" type="date" style={inputStyle} value={fix.date} onChange={(e) => setFix({ ...fix, date: e.target.value })} /></div>
             <div><label htmlFor="fix-desc" style={labelStyle}>Details</label><input id="fix-desc" style={inputStyle} value={fix.description} onChange={(e) => setFix({ ...fix, description: e.target.value })} /></div>
+            <div><label htmlFor="fix-from" style={labelStyle}>Transferred by</label><input id="fix-from" style={inputStyle} value={fix.from} onChange={(e) => setFix({ ...fix, from: e.target.value })} /></div>
+            <div><label htmlFor="fix-to" style={labelStyle}>Transferred to</label><input id="fix-to" style={inputStyle} value={fix.to} onChange={(e) => setFix({ ...fix, to: e.target.value })} /></div>
+            <div><label style={labelStyle}>Category</label><TVSelect value={fix.txnTowards} onValueChange={(v) => setFix({ ...fix, txnTowards: v })} options={categories} className="w-full" /></div>
+            <div><label style={labelStyle}>Linked to trip</label><TVSelect value={fix.tripId || 'none'} onValueChange={(v) => setFix({ ...fix, tripId: v === 'none' ? '' : v })} className="w-full"
+              options={[{ value: 'none', label: 'No trip linked' }, ...(fix.trip && !(filterOptions?.trips ?? []).some((t) => t.value === fix.trip.id) ? [{ value: fix.trip.id, label: fix.trip.tripNumber }] : []), ...(filterOptions?.trips ?? [])]} /></div>
           </div>
         )}
       </Modal>
@@ -629,179 +498,16 @@ export default function Transactions() {
       <TransactionUpload open={uploadOpen} onClose={() => setUploadOpen(false)}
         onDone={() => { invalidatePageCache('/api/pages/dashboard'); refetch(); }} />
 
-      {/* 5 ── Add Transaction Modal */}
-      <Modal
+      {/* 5 ── Add Transaction */}
+      <TransactionAdd
         open={addOpen}
-        onOpenChange={(o) => { setAddOpen(o); if (!o) setForm(DEFAULT_FORM); }}
-        title="Add Transaction"
-        width={560}
-        footer={
-          <>
-            <button
-              className="btn-ghost px-4 py-1.5"
-              style={{ fontSize: 13 }}
-              onClick={() => { setAddOpen(false); setForm(DEFAULT_FORM); }}
-              disabled={submitting}
-            >
-              Cancel
-            </button>
-            <LoadingButton
-              loading={submitting}
-              className="btn-brand px-4 py-1.5"
-              style={{ fontSize: 13 }}
-              onClick={handleSave}
-            >
-              Save Transaction
-            </LoadingButton>
-          </>
-        }
-      >
-        <div className="flex flex-col gap-4">
-          {/* Type */}
-          <div>
-            <label style={labelStyle}>Type</label>
-            <TVSelect
-              value={form.type}
-              onValueChange={setField('type')}
-              options={[
-                { value: 'debit',  label: 'Debit',  dot: 'var(--danger)' },
-                { value: 'credit', label: 'Credit', dot: 'var(--success)' },
-              ]}
-            />
-          </div>
-
-          {/* Category / Towards */}
-          <div>
-            <label style={labelStyle}>Transaction Towards</label>
-            <TVSelect
-              value={form.txnTowards}
-              onValueChange={setField('txnTowards')}
-              placeholder="Select category…"
-              options={TXN_TOWARDS_OPTIONS.map((c) => ({
-                value: c,
-                label: c.replace(/_/g, ' '),
-                dot: catText(c),
-              }))}
-            />
-          </div>
-
-          {/* Amount */}
-          <div>
-            <label style={labelStyle}>Amount</label>
-            <div className="flex items-center" style={{ background: 'var(--navy-base)', border: '1px solid var(--border)', borderRadius: 4, overflow: 'hidden' }}>
-              <span
-                className="font-mono px-3 py-2"
-                style={{ color: 'var(--text-muted)', fontSize: 14, borderRight: '1px solid var(--border)', background: 'var(--navy-mid)' }}
-              >
-                ₹
-              </span>
-              <input
-                type="number"
-                className="font-mono"
-                value={form.amount}
-                onChange={(e) => setField('amount')(e.target.value)}
-                placeholder="0"
-                style={{
-                  flex: 1,
-                  padding: '8px 12px',
-                  background: 'transparent',
-                  border: 'none',
-                  outline: 'none',
-                  color: 'var(--text-primary)',
-                  fontSize: 13,
-                  fontFamily: 'var(--font-mono)',
-                }}
-              />
-            </div>
-          </div>
-
-          {/* Description */}
-          <div>
-            <label style={labelStyle}>Description</label>
-            <textarea
-              value={form.description}
-              onChange={(e) => setField('description')(e.target.value)}
-              rows={2}
-              placeholder="Brief description of this transaction…"
-              style={{ ...inputStyle, resize: 'vertical', minHeight: 60 }}
-            />
-          </div>
-
-          {/* Method */}
-          <div>
-            <label style={labelStyle}>Payment Method</label>
-            <TVSelect
-              value={form.method}
-              onValueChange={setField('method')}
-              options={[
-                { value: 'upi',           label: 'UPI' },
-                { value: 'cash',          label: 'Cash' },
-                { value: 'card',          label: 'Card' },
-                { value: 'bank_transfer', label: 'Bank Transfer' },
-                { value: 'wallet',        label: 'Wallet' },
-                { value: 'netbanking',    label: 'Netbanking' },
-              ]}
-            />
-          </div>
-
-          {/* Trip — from filterOptions.trips */}
-          <div>
-            <label style={labelStyle}>Link Trip</label>
-            <TVSelect
-              value={form.tripId}
-              onValueChange={setField('tripId')}
-              placeholder="Select trip…"
-              options={tripOptions}
-            />
-          </div>
-
-          {/* Transaction From */}
-          <div>
-            <label style={labelStyle}>Transaction From</label>
-            <textarea
-              value={form.transactionFrom}
-              onChange={(e) => setField('transactionFrom')(e.target.value)}
-              rows={2}
-              placeholder='{"name":"...","type":"..."}'
-              style={{ ...inputStyle, resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
-            />
-            <span style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 3, display: 'block' }}>
-              JSON — e.g. <code style={{ fontFamily: 'var(--font-mono)' }}>{'{"name":"Acme Wallet","type":"org"}'}</code>
-            </span>
-          </div>
-
-          {/* Transaction To */}
-          <div>
-            <label style={labelStyle}>Transaction To</label>
-            <textarea
-              value={form.transactionTo}
-              onChange={(e) => setField('transactionTo')(e.target.value)}
-              rows={2}
-              placeholder='{"name":"...","type":"..."}'
-              style={{ ...inputStyle, resize: 'vertical', fontFamily: 'var(--font-mono)', fontSize: 12 }}
-            />
-            <span style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 3, display: 'block' }}>
-              JSON — e.g. <code style={{ fontFamily: 'var(--font-mono)' }}>{'{"name":"Ramesh Yadav","type":"driver"}'}</code>
-            </span>
-          </div>
-
-          {/* Manual switch */}
-          <div className="flex items-center justify-between py-1">
-            <div>
-              <div style={{ fontSize: 13, color: 'var(--text-primary)', fontFamily: 'var(--font-body)' }}>
-                Manually Added
-              </div>
-              <div style={{ fontSize: 11, color: 'var(--text-dim)', marginTop: 1 }}>
-                Mark if this transaction was entered manually
-              </div>
-            </div>
-            <TVSwitch
-              checked={form.isTxnAddedManually}
-              onCheckedChange={setField('isTxnAddedManually')}
-            />
-          </div>
-        </div>
-      </Modal>
+        onClose={() => setAddOpen(false)}
+        onSaved={() => { invalidatePageCache('/api/pages/dashboard'); refetch(); }}
+        categories={TXN_TOWARDS_OPTIONS.map((c) => ({ value: c, label: c.replace(/_/g, ' ') }))}
+        trips={filterOptions?.trips ?? []}
+        fromNames={(filterOptions?.from ?? []).map((o) => o.value)}
+        toNames={[...new Set([...(filterOptions?.to ?? []).map((o) => o.value), ...(filterOptions?.drivers ?? [])])]}
+      />
     </div>
   );
 }

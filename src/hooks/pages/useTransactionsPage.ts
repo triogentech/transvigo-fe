@@ -18,7 +18,7 @@ type TransactionsSummary = {
   byCategory: Array<{ txnTowards: TxnTowards; total: number; count: number }>;
 };
 
-type TransactionsFilterOptions = { trips: SelectOption[] };
+type TransactionsFilterOptions = { trips: SelectOption[]; from?: SelectOption[]; to?: SelectOption[]; users?: SelectOption[]; drivers?: string[] };
 
 const PAGE_PATH = '/api/pages/transactions';
 

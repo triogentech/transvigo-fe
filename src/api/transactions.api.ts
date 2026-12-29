@@ -18,3 +18,11 @@ export interface TransactionImportReport {
 }
 export const importTransactions = (dryRun: boolean, rows: import('../lib/txn-sheet-parse').TxnRowIn[]) =>
   post<TransactionImportReport>('/api/transactions/import', { dryRun, rows });
+
+export interface TransactionCheck {
+  category: string | null;
+  warnings: string[];
+  trip: { id: string; tripNumber: string; vehicleNumber: string } | null;
+}
+export const checkTransaction = (q: { description: string; to: string; date: string; amount?: number }) =>
+  get<TransactionCheck>('/api/transactions/check', q);
