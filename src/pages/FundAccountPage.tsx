@@ -6,6 +6,7 @@ import { invalidatePageCache } from '../hooks/usePageCache';
 import { useToast } from '../context/ToastContext';
 import { formatINR } from '../lib/utils.js';
 import { AccountDialog, EntryDialog, METHOD_OPTIONS } from '../components/FundDialogs';
+import { ColumnFilter, ActiveFilters } from '../components/ColumnFilter';
 import { ErrorBanner, LoadingButton, SkeletonTable } from '../components/states';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
@@ -17,7 +18,7 @@ const money = (n: number) => formatINR(n, { paise: !Number.isInteger(n) });
 const showDate = (d: string) => new Date(`${d}T00:00:00`).toLocaleDateString('en-IN', { day: '2-digit', month: 'short', year: 'numeric' });
 const methodName = (m: string | null) => METHOD_OPTIONS.find((o) => o.value === m)?.label ?? '—';
 const sum = (list: FundEntry[]) => list.reduce((n, e) => n + Math.round(e.amount * 100), 0) / 100;
-const NO_FILTERS = { type: 'all', month: '', from: '', to: '', name: '', method: 'all', ref: '' };
+const NO_FILTERS = { type: '', month: '', from: '', to: '', day: '', name: '', amount: '', balance: '', method: '', ref: '', purpose: '', by: '' };
 
 /** The filtered history as a spreadsheet file. */
 function downloadCsv(name: string, rows: FundEntry[]) {
@@ -66,8 +67,10 @@ export default function FundAccountPage() {
   const to = f.month ? `${f.month}-31` : f.to;
   const inDates = useMemo(() => (data?.entries ?? []).filter((e) => (!from || e.date >= from) && (!to || e.date <= to)), [data, from, to]);
   const has = (text: string, part: string) => text.toLowerCase().includes(part.trim().toLowerCase());
-  const shown = inDates.filter((e) => (f.type === 'all' || e.type === f.type) && (f.method === 'all' || e.method === f.method)
-    && has(e.party, f.name) && has(`${e.bankRef} ${e.ref}`, f.ref)).slice().reverse();
+  const same = (value: number, typed: string) => !typed || value === Number(typed.replace(/[₹,\s]/g, ''));
+  const shown = inDates.filter((e) => (!f.type || e.type === f.type) && (!f.method || e.method === f.method) && (!f.by || e.recordedBy === f.by)
+    && (!f.day || e.date === f.day) && same(e.amount, f.amount) && same(e.balanceAfter, f.balance)
+    && has(e.party, f.name) && has(e.description, f.purpose) && has(`${e.bankRef} ${e.ref}`, f.ref)).slice().reverse();
 
   const live = inDates.filter((e) => !e.cancelled);
   const received = live.filter((e) => e.type === 'received');
@@ -92,24 +95,36 @@ export default function FundAccountPage() {
     }
   };
 
+  const filter = (k: keyof typeof NO_FILTERS, label: string, type: 'text' | 'date' | 'select' = 'text', options?: Array<{ value: string; label: string }>) => (
+    <ColumnFilter label={label} type={type} options={options} value={f[k]} onChange={(v: string) => set(k, v || '')} />
+  );
+  const TYPES = [{ value: 'received', label: 'Received' }, { value: 'paid', label: 'Paid out' }];
+  const people = [...new Set((data?.entries ?? []).map((e) => e.recordedBy).filter(Boolean))].map((n) => ({ value: n, label: n }));
+  const LABELS: Record<string, string> = { day: 'Date', type: 'Type', name: 'From / To', purpose: 'Purpose', amount: 'Amount', balance: 'Balance', method: 'Mode', ref: 'Reference', by: 'Recorded by' };
+  const chips = Object.keys(LABELS).filter((k) => f[k as keyof typeof NO_FILTERS]).map((k) => {
+    const v = f[k as keyof typeof NO_FILTERS];
+    return { key: k, label: LABELS[k]!, value: k === 'type' ? TYPES.find((t) => t.value === v)?.label ?? v : k === 'method' ? methodName(v) : k === 'day' ? showDate(v) : v, onRemove: () => set(k as keyof typeof NO_FILTERS, '') };
+  });
+
   const small: React.CSSProperties = { fontSize: 11, color: 'var(--text-dim)' };
   const columns = [
-    { key: 'date', header: 'Date', render: (e: FundEntry) => <span className="whitespace-nowrap" style={{ fontSize: 12 }}>{showDate(e.date)}</span> },
-    { key: 'type', header: 'Type', render: (e: FundEntry) => <span className="whitespace-nowrap" style={{ fontSize: 12, fontWeight: 600, color: e.cancelled ? 'var(--text-dim)' : e.type === 'received' ? 'var(--success)' : 'var(--danger)' }}>{e.cancelled ? 'Cancelled' : e.type === 'received' ? 'Received' : 'Paid out'}</span> },
+    { key: 'date', header: 'Date', filter: filter('day', 'Date', 'date'), render: (e: FundEntry) => <span className="whitespace-nowrap" style={{ fontSize: 12 }}>{showDate(e.date)}</span> },
+    { key: 'type', header: 'Type', filter: filter('type', 'Type', 'select', TYPES), render: (e: FundEntry) => <span className="whitespace-nowrap" style={{ fontSize: 12, fontWeight: 600, color: e.cancelled ? 'var(--text-dim)' : e.type === 'received' ? 'var(--success)' : 'var(--danger)' }}>{e.cancelled ? 'Cancelled' : e.type === 'received' ? 'Received' : 'Paid out'}</span> },
     {
-      key: 'party', header: 'From / To',
+      key: 'party', header: 'From / To', filter: filter('name', 'From / To'),
       render: (e: FundEntry) => (
         <div style={{ fontSize: 12, maxWidth: 280 }}>
           <div style={{ color: 'var(--text-primary)' }}>{e.party}</div>
-          <div style={small}>{e.description}</div>
           {e.cancelled && <div style={{ ...small, color: 'var(--danger)' }}>Cancelled by {e.cancelled.by}: {e.cancelled.reason}</div>}
         </div>
       ),
     },
-    { key: 'amount', header: 'Amount', align: 'right', render: (e: FundEntry) => <span className="font-mono whitespace-nowrap" style={{ fontSize: 12, color: e.cancelled ? 'var(--text-dim)' : e.type === 'received' ? 'var(--success)' : 'var(--danger)', textDecoration: e.cancelled ? 'line-through' : 'none' }}>{e.type === 'received' ? '+' : '-'}{money(e.amount)}</span> },
-    { key: 'balance', header: 'Balance', align: 'right', render: (e: FundEntry) => <span className="font-mono whitespace-nowrap" style={{ fontSize: 12, color: e.balanceAfter < 0 ? 'var(--danger)' : 'var(--text-primary)' }}>{e.cancelled ? '—' : money(e.balanceAfter)}</span> },
-    { key: 'mode', header: 'Mode / Reference', render: (e: FundEntry) => <div style={{ fontSize: 12 }}><div>{methodName(e.method)}</div><div style={small}>{e.bankRef || e.ref.slice(0, 12)}</div></div> },
-    { key: 'by', header: 'Recorded By', render: (e: FundEntry) => <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{e.recordedBy || '—'}</span> },
+    { key: 'purpose', header: 'Purpose', filter: filter('purpose', 'Purpose'), render: (e: FundEntry) => <div style={{ fontSize: 12, maxWidth: 240 }}>{e.description}</div> },
+    { key: 'amount', header: 'Amount', align: 'right', filter: filter('amount', 'Amount'), render: (e: FundEntry) => <span className="font-mono whitespace-nowrap" style={{ fontSize: 12, color: e.cancelled ? 'var(--text-dim)' : e.type === 'received' ? 'var(--success)' : 'var(--danger)', textDecoration: e.cancelled ? 'line-through' : 'none' }}>{e.type === 'received' ? '+' : '-'}{money(e.amount)}</span> },
+    { key: 'balance', header: 'Balance', align: 'right', filter: filter('balance', 'Balance'), render: (e: FundEntry) => <span className="font-mono whitespace-nowrap" style={{ fontSize: 12, color: e.balanceAfter < 0 ? 'var(--danger)' : 'var(--text-primary)' }}>{e.cancelled ? '—' : money(e.balanceAfter)}</span> },
+    { key: 'mode', header: 'Mode', filter: filter('method', 'Mode', 'select', METHOD_OPTIONS), render: (e: FundEntry) => <span style={{ fontSize: 12 }}>{methodName(e.method)}</span> },
+    { key: 'ref', header: 'Reference', filter: filter('ref', 'Reference'), render: (e: FundEntry) => <span className="font-mono" style={{ fontSize: 11, color: 'var(--text-muted)' }}>{e.bankRef || e.ref.slice(0, 12)}</span> },
+    { key: 'by', header: 'Recorded By', filter: filter('by', 'Recorded By', 'select', people), render: (e: FundEntry) => <span style={{ fontSize: 12, color: 'var(--text-muted)' }}>{e.recordedBy || '—'}</span> },
     {
       key: 'actions', header: '',
       render: (e: FundEntry) => (
@@ -168,14 +183,11 @@ export default function FundAccountPage() {
             <label>Month<br /><input type="month" className="tv-input" aria-label="Month" value={f.month} onChange={(e) => setF({ ...f, month: e.target.value, from: '', to: '' })} /></label>
             <label>From date<br /><input type="date" className="tv-input" aria-label="From date" value={f.from} onChange={(e) => setF({ ...f, from: e.target.value, month: '' })} /></label>
             <label>To date<br /><input type="date" className="tv-input" aria-label="To date" value={f.to} onChange={(e) => setF({ ...f, to: e.target.value, month: '' })} /></label>
-            <label>Type<br /><TVSelect value={f.type} onValueChange={(v: string) => set('type', v)} options={[{ value: 'all', label: 'All' }, { value: 'received', label: 'Received' }, { value: 'paid', label: 'Paid out' }]} /></label>
-            <label>Sender or recipient<br /><input className="tv-input" aria-label="Sender or recipient" list="fund-filter-names" value={f.name} onChange={(e) => set('name', e.target.value)} /></label>
-            <label>Payment mode<br /><TVSelect value={f.method} onValueChange={(v: string) => set('method', v)} options={[{ value: 'all', label: 'All' }, ...METHOD_OPTIONS]} /></label>
-            <label>Reference<br /><input className="tv-input" aria-label="Reference" value={f.ref} onChange={(e) => set('ref', e.target.value)} /></label>
             {filtered && <button type="button" className="btn-ghost px-2 py-1.5" onClick={() => setF(NO_FILTERS)}>Clear</button>}
             {list?.manage && <button type="button" className={`btn-ghost ${button}`} style={{ marginLeft: 'auto' }} onClick={() => downloadCsv(account.name, shown)}><Download size={13} /> Export</button>}
-            <datalist id="fund-filter-names">{names.map((n) => <option key={n} value={n} />)}</datalist>
           </div>
+
+          <ActiveFilters chips={chips} onClearAll={() => setF((x) => ({ ...NO_FILTERS, month: x.month, from: x.from, to: x.to }))} />
 
           <DataTable columns={columns} data={shown} pageSize={25} dense emptyLabel={filtered ? 'No entries match these filters' : 'No entries yet'} />
 
