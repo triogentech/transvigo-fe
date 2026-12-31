@@ -190,7 +190,7 @@ export default function FundAccountPage() {
       <PageHeader title="RRC Cash Book" breadcrumbs={['Finance', 'RRC Cash Book']} actions={book && (
         <>
           {book.manage && <button type="button" className={`btn-ghost ${button}`} style={{ fontSize: 13 }} onClick={() => setStartOpen(true)}><Settings size={14} /> Starting balance</button>}
-          {book.manage && <button type="button" className={`btn-ghost ${button}`} style={{ fontSize: 13 }} onClick={() => setEntry('received')}><Plus size={14} /> Add money received</button>}
+          <button type="button" className={`btn-ghost ${button}`} style={{ fontSize: 13 }} onClick={() => setEntry('received')}><Plus size={14} /> Add money received</button>
           <button type="button" className={`btn-brand ${button}`} style={{ fontSize: 13 }} onClick={() => setEntry('spent')}><Send size={14} /> Add spend</button>
         </>
       )} />
