@@ -46,7 +46,8 @@ export default function PaymentTallyPage() {
   const [summary, setSummary] = useState<TripBillSummary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
-  const [filters, setFilters] = useState<TripBillFilters>({});
+  // most overdue on top unless the reader switches to newest first
+  const [filters, setFilters] = useState<TripBillFilters>({ sort: 'overdue' });
   const [companies, setCompanies] = useState<SelectOption[]>([]);
   const [edit, setEdit] = useState<TripBill | null>(null);
   const [form, setForm] = useState<EditForm | null>(null);
@@ -258,7 +259,7 @@ export default function PaymentTallyPage() {
 
       <div className="flex gap-3 flex-wrap items-center">
         <SearchInput width={320} value={filters.search ?? ''} onChange={(v: string) => patch({ search: v })} placeholder="Search invoice, trip, vehicle or vendor…" />
-        <ActiveFilters chips={chips} onClearAll={() => setFilters((f) => (f.search ? { search: f.search } : {}))} />
+        <ActiveFilters chips={chips} onClearAll={() => setFilters((f) => ({ sort: f.sort, search: f.search }))} />
       </div>
 
       <div style={{ overflowX: 'auto' }}>
