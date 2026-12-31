@@ -65,7 +65,7 @@ function moduleName(slug) {
     drivers: 'Drivers',
     staff: 'Staff',
     transactions: 'Transactions',
-    funds: 'Fund Account',
+    funds: 'RRC Cash Book',
     'toll-logs': 'Toll Logs',
     'fuel-stations': 'Fuel station vendors',
     'fuel-logs': 'Fuel Logs',

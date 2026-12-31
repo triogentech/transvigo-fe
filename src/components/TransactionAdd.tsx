@@ -4,9 +4,6 @@ import { errMessage } from '../api/client';
 import { useToast } from '../context/ToastContext';
 import type { SelectOption } from '../api/select.api';
 import { LoadingButton } from './states';
-import { addFundEntry } from '../api/funds.api';
-import { useMyFundAccounts } from '../hooks/useMyFundAccounts';
-import { formatINR } from '../lib/utils.js';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import * as UIns from './ui.jsx';
@@ -18,7 +15,7 @@ const today = () => new Date(Date.now() + 330 * 60_000).toISOString().slice(0, 1
 const METHODS = [{ value: 'none', label: 'Not recorded' }, { value: 'upi', label: 'UPI' }, { value: 'cash', label: 'Cash' }, { value: 'card', label: 'Card' },
   { value: 'bank_transfer', label: 'Bank Transfer' }, { value: 'wallet', label: 'Wallet' }, { value: 'netbanking', label: 'Netbanking' }];
 
-const blank = () => ({ date: today(), type: 'debit', description: '', amount: '', from: '', to: '', category: '', method: 'none', tripId: '', accountId: '', requestId: crypto.randomUUID() });
+const blank = () => ({ date: today(), type: 'debit', description: '', amount: '', from: '', to: '', category: '', method: 'none', tripId: '' });
 
 interface Props {
   open: boolean; onClose: () => void; onSaved: () => void;
@@ -33,7 +30,6 @@ export function TransactionAdd({ open, onClose, onSaved, categories, trips, from
   const [check, setCheck] = useState<TransactionCheck | null>(null);
   const [busy, setBusy] = useState(false);
   const latest = useRef(0);
-  const { accounts, manage } = useMyFundAccounts(open);
   const set = (k: keyof ReturnType<typeof blank>, v: string) => setF((x) => ({ ...x, [k]: v }));
 
   useEffect(() => {
@@ -52,31 +48,16 @@ export function TransactionAdd({ open, onClose, onSaved, categories, trips, from
     return () => clearTimeout(wait);
   }, [open, f.description, f.to, f.amount, f.date, picked]);
 
-  // only an admin records money coming into an account
-  const offered = f.type === 'debit' || manage ? accounts : [];
-  const account = offered.find((a) => a.id === f.accountId) ?? null;
-  const received = !!account && f.type === 'credit';
-  const after = account ? account.balance + (received ? 1 : -1) * (Number(f.amount) || 0) : 0;
-  const short = !!account && !received && after < 0;
-
   const close = () => { setF(blank()); setPicked(false); setCheck(null); onClose(); };
 
   const save = async (another: boolean) => {
     if (!f.date) return toast.error('Enter the date');
     if (!f.description.trim()) return toast.error('Enter the details');
     if (!(Number(f.amount) > 0)) return toast.error('Enter the amount');
-    if (!received && !f.category) return toast.error('Choose a category');
-    const party = (received ? f.from : f.to).trim();
-    if (account && !party) return toast.error(received ? 'Enter who sent the money' : 'Enter who was paid');
+    if (!f.category) return toast.error('Choose a category');
     setBusy(true);
     try {
-      if (account) {
-        await addFundEntry(account.id, {
-          requestId: f.requestId, type: received ? 'received' : 'paid', date: f.date, amount: Number(f.amount), party,
-          method: f.method === 'none' ? undefined : f.method, description: f.description.trim(),
-          category: received ? undefined : f.category, tripId: f.tripId || null,
-        });
-      } else await createTransaction({
+      await createTransaction({
         type: f.type, txnTowards: f.category, amount: Number(f.amount), description: f.description.trim(),
         method: f.method === 'none' ? undefined : f.method,
         transactionFrom: { account: f.from.trim() }, transactionTo: { account: f.to.trim() },
@@ -88,7 +69,7 @@ export function TransactionAdd({ open, onClose, onSaved, categories, trips, from
       onSaved();
       if (another) {
         // the date, payer and method usually stay the same for a stack of slips
-        setF((x) => ({ ...blank(), date: x.date, type: x.type, from: x.from, method: x.method, accountId: x.accountId }));
+        setF((x) => ({ ...blank(), date: x.date, type: x.type, from: x.from, method: x.method }));
         setPicked(false); setCheck(null);
       } else close();
     } catch (e) {
@@ -108,7 +89,7 @@ export function TransactionAdd({ open, onClose, onSaved, categories, trips, from
       footer={
         <>
           <button type="button" className="btn-ghost px-4 py-1.5" style={{ fontSize: 13 }} disabled={busy} onClick={() => void save(true)}>Save and add another</button>
-          <LoadingButton className="btn-brand px-4 py-1.5" style={{ fontSize: 13 }} loading={busy} disabled={short} onClick={() => void save(false)}>Save</LoadingButton>
+          <LoadingButton className="btn-brand px-4 py-1.5" style={{ fontSize: 13 }} loading={busy} onClick={() => void save(false)}>Save</LoadingButton>
         </>
       }>
       <div className="flex flex-col gap-3">
@@ -116,18 +97,6 @@ export function TransactionAdd({ open, onClose, onSaved, categories, trips, from
           <div><label style={label} htmlFor="txn-date">Date</label><input id="txn-date" type="date" className="tv-input w-full" max={today()} value={f.date} onChange={(e) => set('date', e.target.value)} /></div>
           <div><label style={label}>Type</label><TVSelect className="w-full" value={f.type} onValueChange={(v: string) => set('type', v)} options={[{ value: 'debit', label: 'Debit (paid)' }, { value: 'credit', label: 'Credit (received)' }]} /></div>
         </div>
-        {!!offered.length && (
-          <div>
-            <label style={label}>{f.type === 'credit' ? 'Received into account' : 'Paid from account'}</label>
-            <TVSelect className="w-full" value={f.accountId || 'none'} onValueChange={(v: string) => set('accountId', v === 'none' ? '' : v)}
-              options={[{ value: 'none', label: 'No fund account' }, ...offered.map((a) => ({ value: a.id, label: `${a.name} (${formatINR(a.balance)})` }))]} />
-            {account && (
-              <div data-testid="txn-account-balance" style={{ fontSize: 12, marginTop: 4, color: short ? 'var(--danger)' : 'var(--text-muted)' }}>
-                {short ? `Not enough money: ${formatINR(account.balance)} is available.` : `Balance after this entry: ${formatINR(after)}`}
-              </div>
-            )}
-          </div>
-        )}
         <div><label style={label} htmlFor="txn-details">Details</label><input id="txn-details" className="tv-input w-full" autoFocus maxLength={300} placeholder="e.g. 4438 ADV" value={f.description} onChange={(e) => set('description', e.target.value)} /></div>
         {trip && (
           <button type="button" className="btn-ghost px-2 py-1 self-start" style={{ fontSize: 12 }} onClick={() => set('tripId', trip.id)}>Link trip {trip.tripNumber} ({trip.vehicleNumber})</button>
@@ -135,8 +104,8 @@ export function TransactionAdd({ open, onClose, onSaved, categories, trips, from
         <div className="grid grid-cols-2 gap-3">
           <div><label style={label} htmlFor="txn-amount">Amount (₹)</label><input id="txn-amount" type="number" min="0" step="any" className="tv-input w-full font-mono" value={f.amount} onChange={(e) => set('amount', e.target.value)} /></div>
           <div><label style={label}>Category</label><TVSelect className="w-full" placeholder="Select category…" value={f.category} onValueChange={(v: string) => { setPicked(true); set('category', v); }} options={categories} /></div>
-          <div><label style={label} htmlFor="txn-from">Transferred by</label><input id="txn-from" className="tv-input w-full" list="txn-from-names" value={account && !received ? account.name : f.from} disabled={!!account && !received} onChange={(e) => set('from', e.target.value)} /></div>
-          <div><label style={label} htmlFor="txn-to">Transferred to</label><input id="txn-to" className="tv-input w-full" list="txn-to-names" value={received ? account!.name : f.to} disabled={received} onChange={(e) => set('to', e.target.value)} /></div>
+          <div><label style={label} htmlFor="txn-from">Transferred by</label><input id="txn-from" className="tv-input w-full" list="txn-from-names" value={f.from} onChange={(e) => set('from', e.target.value)} /></div>
+          <div><label style={label} htmlFor="txn-to">Transferred to</label><input id="txn-to" className="tv-input w-full" list="txn-to-names" value={f.to} onChange={(e) => set('to', e.target.value)} /></div>
           <div><label style={label}>Payment method</label><TVSelect className="w-full" value={f.method} onValueChange={(v: string) => set('method', v)} options={METHODS} /></div>
           <div><label style={label}>Linked to trip</label><TVSelect className="w-full" value={f.tripId || 'none'} onValueChange={(v: string) => set('tripId', v === 'none' ? '' : v)} options={tripOptions} /></div>
         </div>

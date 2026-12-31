@@ -47,7 +47,7 @@ const NAV = [
   ]},
   { group: 'FINANCE', items: [
     { label: 'Transactions', icon: CreditCard, to: '/transactions', permission: 'transactions' },
-    { label: 'Fund Account', icon: Wallet, to: '/fund-account', permission: 'funds' },
+    { label: 'RRC Cash Book', icon: Wallet, to: '/fund-account', permission: 'funds' },
     { label: 'Toll Logs',    icon: Landmark,   to: '/toll-logs',    permission: 'toll-logs' },
     { label: 'Payment Tally', icon: Wallet, to: '/payment-tally', permission: 'trip-bills' },
     { label: 'Invoices',     icon: ReceiptText, to: '/invoices',    permission: 'invoices' },
