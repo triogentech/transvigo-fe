@@ -7,7 +7,6 @@ import { useToast } from '../context/ToastContext';
 import { parseTxnRows, splitCsv, splitPasted, type TxnRowIn } from '../lib/txn-sheet-parse';
 import { formatINR } from '../lib/utils.js';
 import { LoadingButton } from './states';
-import { useMyFundAccounts } from '../hooks/useMyFundAccounts';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 import * as UIns from './ui.jsx';
@@ -21,13 +20,6 @@ function downloadTemplate() {
   URL.revokeObjectURL(url);
 }
 
-/** How a sheet is likely to write an account: its name, and the initials of a long one ("Road Raman Carriers" → RRC). */
-function sheetNames(accountName: string): string {
-  const base = accountName.split(' - ')[0]!.trim();
-  const words = base.split(/\s+/);
-  return words.length > 2 ? `${words.map((w) => w[0]).join('').toUpperCase()}, ${base}` : base;
-}
-
 /** Upload or paste the payment sheet, see what it would add, then import. */
 export function TransactionUpload({ open, onClose, onDone }: { open: boolean; onClose: () => void; onDone: () => void }) {
   const toast = useToast();
@@ -39,12 +31,7 @@ export function TransactionUpload({ open, onClose, onDone }: { open: boolean; on
   const [error, setError] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const { accounts } = useMyFundAccounts(open);
-  const [accountId, setAccountId] = useState('');
-  const [names, setNames] = useState('');
-  const chosen = () => (accountId ? { accountId, accountNames: names.split(',').map((n) => n.trim()).filter(Boolean) } : undefined);
-
-  const reset = () => { setTabs([]); setTab(''); setPasted(''); setRows([]); setReport(null); setError(null); setAccountId(''); setNames(''); };
+  const reset = () => { setTabs([]); setTab(''); setPasted(''); setRows([]); setReport(null); setError(null); };
   const close = () => { reset(); onClose(); };
 
   // Ask the server what importing these rows would do; nothing is saved yet.
@@ -54,7 +41,7 @@ export function TransactionUpload({ open, onClose, onDone }: { open: boolean; on
       const parsed = parseTxnRows(cells);
       if (!parsed.length) throw new Error('No rows under the header.');
       setRows(parsed);
-      setReport(await importTransactions(true, parsed, chosen()));
+      setReport(await importTransactions(true, parsed));
     } catch (e) { setError(errMessage(e)); } finally { setBusy(false); }
   };
 
@@ -74,46 +61,20 @@ export function TransactionUpload({ open, onClose, onDone }: { open: boolean; on
   const run = async () => {
     setBusy(true);
     try {
-      const done = await importTransactions(false, rows, chosen());
+      const done = await importTransactions(false, rows);
       toast.success(`${done.willAdd} transactions added`);
       close();
       onDone();
     } catch (e) { setError(errMessage(e)); } finally { setBusy(false); }
   };
 
-  // the preview depends on the account, so a change asks for it again
-  const recheck = async (next: { accountId: string; names: string }) => {
-    setAccountId(next.accountId); setNames(next.names);
-    if (!rows.length) return;
-    setError(null); setReport(null); setBusy(true);
-    try {
-      const account = next.accountId ? { accountId: next.accountId, accountNames: next.names.split(',').map((n) => n.trim()).filter(Boolean) } : undefined;
-      setReport(await importTransactions(true, rows, account));
-    } catch (e) { setError(errMessage(e)); } finally { setBusy(false); }
-  };
-
   const muted = { color: 'var(--text-muted)', fontSize: 12 };
   return (
     <Modal open={open} onOpenChange={(o: boolean) => { if (!o) close(); }} title="Bulk upload transactions" width={620}
-      footer={<LoadingButton className="btn-brand px-4 py-1.5" style={{ fontSize: 13 }} loading={busy} disabled={!report?.willAdd || !!report.account?.shortBy} onClick={run}>{report?.willAdd ? `Import ${report.willAdd}` : 'Nothing to import'}</LoadingButton>}>
+      footer={<LoadingButton className="btn-brand px-4 py-1.5" style={{ fontSize: 13 }} loading={busy} disabled={!report?.willAdd} onClick={run}>{report?.willAdd ? `Import ${report.willAdd}` : 'Nothing to import'}</LoadingButton>}>
       <div className="flex flex-col gap-3" style={{ fontSize: 13 }}>
         <div style={muted}>Excel (.xlsx) or CSV file. Columns needed: DATE, PARTICULAR, AMOUNT, TRANSFERRED BY, TRANSFERRED TO. Dates as day/month/year. You will see what it would add before anything is saved.</div>
         <button type="button" className="btn-ghost px-3 py-1.5 self-start flex items-center gap-1.5" style={{ fontSize: 12 }} onClick={downloadTemplate}><Download size={13} /> Download template</button>
-        {!!accounts.length && (
-          <div className="flex flex-col gap-2">
-            <label style={muted}>Paid from account{' '}
-              <select className="tv-input" aria-label="Paid from account" value={accountId} onChange={(e) => { const a = accounts.find((x) => x.id === e.target.value); void recheck({ accountId: e.target.value, names: a ? sheetNames(a.name) : '' }); }}>
-                <option value="">No fund account</option>
-                {accounts.map((a) => <option key={a.id} value={a.id}>{a.name}</option>)}
-              </select>
-            </label>
-            {accountId && (
-              <label style={muted}>How your sheet writes this account (separate with commas){' '}
-                <input className="tv-input w-full" aria-label="Names in the sheet" value={names} onChange={(e) => setNames(e.target.value)} onBlur={() => void recheck({ accountId, names })} />
-              </label>
-            )}
-          </div>
-        )}
         <input type="file" aria-label="Transaction sheet file" accept=".xlsx,.csv" onClick={(e) => { e.currentTarget.value = ''; }} onChange={(e) => void chooseFile(e.target.files?.[0])} />
         {tabs.length > 1 && (
           <label style={muted}>Sheet tab{' '}
@@ -131,13 +92,6 @@ export function TransactionUpload({ open, onClose, onDone }: { open: boolean; on
           <div className="tv-card-flat flex flex-col gap-1" style={{ padding: 12 }} data-testid="txn-report">
             <div><b>{report.willAdd}</b> to add{report.alreadyThere > 0 && <> · <b>{report.alreadyThere}</b> already saved, skipped</>}</div>
             <div>Spending {formatINR(report.spent)} · Moved money (office cash, card top-ups) {formatINR(report.moved)}, not counted as spending</div>
-            {report.account && (
-              <div data-testid="txn-ledger" style={{ marginTop: 6 }}>
-                <b>{report.account.name}:</b> {report.account.paidCount} payments ({formatINR(report.account.paid)}), {report.account.receivedCount} received ({formatINR(report.account.received)}). Balance {formatINR(report.account.balanceNow)} now, {formatINR(report.account.balanceAfter)} after.
-                <div style={muted}>Other rows, and rows from before the account’s start date, are saved as ordinary transactions.</div>
-                {report.account.shortBy > 0 && <div style={{ color: 'var(--danger)' }}>Not enough money in the account: {formatINR(report.account.shortBy)} short. Nothing can be imported until this is fixed.</div>}
-              </div>
-            )}
             {report.flagged.length > 0 && (
               <div style={{ color: 'var(--danger)', marginTop: 6 }}>
                 <b>{report.flagged.length} will be marked “Needs fix”</b>
